@@ -409,6 +409,12 @@ VERSION = "1.3"
 #      decoder).  The converter itself still refuses an empty component
 #      ("empty component '()' in the DT code"), so no conversion changes.
 #      Self-test: 4 more no_diagram_reason checks (no spherogram needed).
+# (2026-12-02) still 1.3: the window wears the toolkit's shared look
+#      (dtlink_ui.py, the AZBMOST design): a header, cards, round "?" buttons
+#      whose texts open in a help window (they were message boxes), a coloured
+#      output with its own tool bar and a footer with Convert / Stop.  Fix: Quit
+#      and the close box stop a conversion still running (its subprocess kept
+#      running unseen -- a SnapPy table scan for minutes).  Conversions unchanged.
 # (2026-10-21) 1.3: SnapPy-table lookup merged from find_link
 #      (the user's decision: "find_link is also a dt_converter" -- it converts
 #      a DT code to entries of SnapPy's Rolfsen and Hoste-Thistlethwaite
@@ -9692,6 +9698,16 @@ HELP = {
 }
 
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def launch_gui(defaults=None):
     """Tkinter front-end: paste a code, press Convert.  Used when the script is
     started with no arguments or with --gui; falls back to a CLI run without Tk."""
@@ -9723,8 +9739,23 @@ def launch_gui(defaults=None):
         return str(fallback if val is None else val)
 
     root.title("Code converter  —  dt_converter")
-    frm = tk.Frame(root, padx=10, pady=8)
-    frm.pack(fill="x")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): header, cards, footer
+    from tkinter import ttk
+    ui = _dtlink_ui()
+    ui.tool_window(root, "Code converter", tool="convert", version=VERSION)
+    ui.fit_geometry(root, 1180, 900)
+    status_var = tk.StringVar(value="Paste a code in any notation and press Convert.")
+    footer = ui.Footer(root, textvariable=status_var)
+    footer.pack(side="bottom", fill="x")
+    ui.hairline(root).pack(side="bottom", fill="x")
+    quit_btn = footer.add_button("Quit", width=8)
+    stop_btn = footer.add_button("Stop", width=6, state="disabled")
+    run_btn = footer.add_button("Convert", primary=True, width=12)
+    body = ttk.Frame(root, padding=(20, 14, 20, 16))
+    body.pack(side="top", fill="both", expand=True)
+    body.columnconfigure(0, weight=1)
+    body.columnconfigure(1, weight=1)
+    body.rowconfigure(3, weight=1)
 
     _save_dialog = {
         "out": [("Text", "*.txt"), ("All files", "*.*")],
@@ -9743,112 +9774,115 @@ def launch_gui(defaults=None):
         return _browse
 
     def _help_badge(parent, key):
-        title, body = HELP[key]
-        lbl = tk.Label(parent, text=" ? ", fg="#08306b", bg="#add8e6",
-                       font=("TkDefaultFont", 9, "bold"), cursor="hand2",
-                       relief="raised", bd=1)
-        lbl.bind("<Button-1>", lambda e, t=title, b=body: messagebox.showinfo(t, b))
-        return lbl
+        # the round "?" (it was a light-blue label); its text opens in a help window
+        title, text = HELP[key]
+        return ui.HelpButton(parent, command=lambda t=title, b=text, k=key: ui.show_help(root, t, b, key=k))
 
     vars_ = {}
+    frm = ui.Card(body, "Input")
+    frm.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+    frm.columnconfigure(1, weight=1)
+    files = ui.Card(body, "Output files", subtitle="blank = skip")
+    files.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(0, 12))
+    files.columnconfigure(1, weight=1)
+    opts = ui.Card(body, "Options")
+    opts.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(0, 12))
 
-    def _full_row(key, label, val, browse=False):
+    def _full_row(card, r, key, label, val, browse=False):
         v = tk.StringVar(value=str(val))
         vars_[key] = v
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=2)
-        tk.Label(row, text=label, width=22, anchor="w").pack(side="left")
-        tk.Entry(row, textvariable=v).pack(side="left", fill="x", expand=True,
-                                           padx=4)
-        _help_badge(row, key).pack(side="left", padx=(2, 4))
+        ui.field_label(card, label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 10))
+        ttk.Entry(card, textvariable=v).grid(row=r, column=1, sticky="ew", pady=3)
+        _help_badge(card, key).grid(row=r, column=2, padx=(8, 0), pady=3)
         if browse and key in _save_dialog:
             ft = _save_dialog[key]
-            tk.Button(row, text="Browse…",
-                      command=_make_browser(v, ft, ft[0][1].lstrip("*"))
-                      ).pack(side="left")
+            ttk.Button(card, text="Browse…",
+                       command=_make_browser(v, ft, ft[0][1].lstrip("*"))
+                       ).grid(row=r, column=3, padx=(8, 0), pady=3)
         return v
 
-    _full_row("input", "Input code", dv("input", DEFAULT_INPUT) or DEFAULT_INPUT)
+    _full_row(frm, 0, "input", "Input code", dv("input", DEFAULT_INPUT) or DEFAULT_INPUT)
 
     # input format + output formats share a row
-    fmtrow = tk.Frame(frm)
-    fmtrow.pack(fill="x", pady=2)
-    tk.Label(fmtrow, text="Input format", width=22, anchor="w").pack(side="left")
+    fmtrow = ttk.Frame(frm)
+    fmtrow.grid(row=1, column=1, columnspan=2, sticky="w", pady=3)
+    ui.field_label(frm, "Input format").grid(row=1, column=0, sticky="w", pady=3, padx=(0, 10))
     from_var = tk.StringVar(value=dv("from_format", "auto") or "auto")
     vars_["from_format"] = from_var
-    tk.OptionMenu(fmtrow, from_var, "auto", *PARSEABLE_IDS).pack(side="left")
-    _help_badge(fmtrow, "from_format").pack(side="left", padx=(2, 14))
-    tk.Label(fmtrow, text="Output formats", width=14, anchor="w").pack(side="left")
+    ui.OptionMenu(fmtrow, from_var, "auto", *PARSEABLE_IDS).pack(side="left")
+    _help_badge(fmtrow, "from_format").pack(side="left", padx=(6, 24))
+    ui.field_label(fmtrow, "Output formats").pack(side="left", padx=(0, 8))
     to_var = tk.StringVar(value=dv("to", "all") or "all")
     vars_["to"] = to_var
-    tk.Entry(fmtrow, textvariable=to_var, width=22).pack(side="left", padx=(0, 2))
-    _help_badge(fmtrow, "to").pack(side="left", padx=(2, 4))
+    ttk.Entry(fmtrow, textvariable=to_var, width=22).pack(side="left", padx=(0, 2))
+    _help_badge(fmtrow, "to").pack(side="left", padx=(6, 4))
 
-    tmrow = tk.Frame(frm)
-    tmrow.pack(fill="x", pady=2)
-    tk.Label(tmrow, text="Flips (blank = auto)", width=22,
-             anchor="w").pack(side="left")
+    tmrow = ttk.Frame(frm)
+    tmrow.grid(row=2, column=1, columnspan=2, sticky="w", pady=3)
+    ui.field_label(frm, "Flips (blank = auto)").grid(row=2, column=0, sticky="w", pady=3, padx=(0, 10))
     flips_var = tk.StringVar(value=dv("flips", "") or "")
     vars_["flips"] = flips_var
-    tk.Entry(tmrow, textvariable=flips_var, width=18).pack(side="left", padx=(4, 2))
-    _help_badge(tmrow, "flips").pack(side="left", padx=(2, 14))
-    tk.Label(tmrow, text="Timeout (s)", width=12, anchor="w").pack(side="left")
+    ttk.Entry(tmrow, textvariable=flips_var, width=18).pack(side="left", padx=(0, 2))
+    _help_badge(tmrow, "flips").pack(side="left", padx=(6, 24))
+    ui.field_label(tmrow, "Timeout (s)").pack(side="left", padx=(0, 8))
     timeout_var = tk.StringVar(value=dv("timeout", DEFAULT_EMBED_TIMEOUT))
     vars_["timeout"] = timeout_var
-    tk.Entry(tmrow, textvariable=timeout_var, width=8).pack(side="left", padx=(0, 2))
-    _help_badge(tmrow, "timeout").pack(side="left", padx=(2, 4))
-    _full_row("out", "Text out (blank=skip)", dv("out", "") or "", browse=True)
-    _full_row("json", "JSON out (blank=skip)", dv("json", "") or "", browse=True)
+    ttk.Entry(tmrow, textvariable=timeout_var, width=8).pack(side="left", padx=(0, 2))
+    _help_badge(tmrow, "timeout").pack(side="left", padx=(6, 4))
 
-    exrow = tk.Frame(frm)
-    exrow.pack(fill="x", pady=(6, 2))
-    tk.Label(exrow, text="Load an example", width=22, anchor="w").pack(side="left")
+    exrow = ttk.Frame(frm)
+    exrow.grid(row=3, column=1, columnspan=2, sticky="w", pady=(3, 0))
+    ui.field_label(frm, "Load an example").grid(row=3, column=0, sticky="w", pady=(3, 0), padx=(0, 10))
     ex_var = tk.StringVar(value=EXAMPLES[0][0])
     ex_map = dict(EXAMPLES)
 
     def _load_example(*_a):
         vars_["input"].set(ex_map[ex_var.get()])
         from_var.set("auto")
-    tk.OptionMenu(exrow, ex_var, *[e[0] for e in EXAMPLES],
+    ui.OptionMenu(exrow, ex_var, *[e[0] for e in EXAMPLES],
                   command=_load_example).pack(side="left")
 
-    chkrow = tk.Frame(frm)
-    chkrow.pack(fill="x", pady=(6, 2))
+    _full_row(files, 0, "out", "Text out", dv("out", "") or "", browse=True)
+    _full_row(files, 1, "json", "JSON out", dv("json", "") or "", browse=True)
+
     flags = {}
-    for key, text in (("mirror", "Mirror"),
-                      ("simplify", "Simplify first"),
-                      ("no_validate", "Skip validation"),
-                      ("check_toolkit", "Cross-check draw_dt"),
-                      ("polynomials", "Polynomials")):
+    for i, (key, text) in enumerate((("mirror", "Mirror"),
+                                     ("simplify", "Simplify first"),
+                                     ("no_validate", "Skip validation"),
+                                     ("check_toolkit", "Cross-check draw_dt"),
+                                     ("polynomials", "Polynomials"))):
         bv = tk.BooleanVar(value=bool(getattr(defaults, key, False))
                            if defaults else False)
         flags[key] = bv
-        tk.Checkbutton(chkrow, text=text, variable=bv).pack(side="left")
-        _help_badge(chkrow, key).pack(side="left", padx=(2, 10))
+        cell = ttk.Frame(opts)
+        cell.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 24), pady=2)
+        ttk.Checkbutton(cell, text=text, variable=bv).pack(side="left")
+        _help_badge(cell, key).pack(side="left", padx=(4, 0))
     # 1.3: snappy-match is never part of 'all'; the box adds it to --to
     snappy_var = tk.BooleanVar(value=False)
-    tk.Checkbutton(chkrow, text="SnapPy tables",
-                   variable=snappy_var).pack(side="left")
-    _help_badge(chkrow, "snappy_match").pack(side="left", padx=(2, 10))
+    cell = ttk.Frame(opts)
+    cell.grid(row=2, column=1, sticky="w", padx=(0, 24), pady=2)
+    ttk.Checkbutton(cell, text="SnapPy tables",
+                    variable=snappy_var).pack(side="left")
+    _help_badge(cell, "snappy_match").pack(side="left", padx=(4, 0))
 
-    btnrow = tk.Frame(frm)
-    btnrow.pack(fill="x", pady=(8, 2))
-    run_btn = tk.Button(btnrow, text="Convert", width=12)
-    run_btn.pack(side="left")
-    stop_btn = tk.Button(btnrow, text="Stop", width=6, state="disabled")
-    stop_btn.pack(side="left", padx=(4, 0))
-    self_btn = tk.Button(btnrow, text="Self-test", width=10)
-    self_btn.pack(side="left", padx=(6, 0))
-    _help_badge(btnrow, "selftest").pack(side="left", padx=(2, 8))
-    list_btn = tk.Button(btnrow, text="List formats", width=12)
-    list_btn.pack(side="left")
-    _help_badge(btnrow, "list_formats").pack(side="left", padx=(2, 8))
-    tk.Button(btnrow, text="Quit", width=8, command=root.destroy).pack(side="right")
-    copy_btn = tk.Button(btnrow, text="Copy output", width=12)
-    copy_btn.pack(side="right", padx=(0, 6))
+    # the output, with its own small tool bar: copy it, or run the self-test / list the formats
+    outbar = ttk.Frame(body)
+    outbar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+    ttk.Label(outbar, text="Output", style="Section.TLabel").pack(side="left")
+    _help_badge(outbar, "list_formats").pack(side="right")
+    list_btn = ttk.Button(outbar, text="List formats", width=12)
+    list_btn.pack(side="right", padx=(8, 4))
+    _help_badge(outbar, "selftest").pack(side="right")
+    self_btn = ttk.Button(outbar, text="Self-test", width=10)
+    self_btn.pack(side="right", padx=(8, 4))
+    copy_btn = ttk.Button(outbar, text="Copy output", width=12)
+    copy_btn.pack(side="right", padx=(0, 4))
 
-    log = scrolledtext.ScrolledText(root, width=110, height=26, font=("Menlo", 9))
-    log.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+    log_view = ui.LogView(body, height=24)
+    log_view.grid(row=3, column=0, columnspan=2, sticky="nsew")
+    log = log_view.text
+    log.configure(width=110)
 
     q = _queue.Queue()
     _done = object()
@@ -9862,9 +9896,9 @@ def launch_gui(defaults=None):
                     for b in (run_btn, self_btn, list_btn):
                         b.config(state="normal")
                     stop_btn.config(state="disabled")
+                    status_var.set("Done.")
                 else:
-                    log.insert("end", item)
-                    log.see("end")
+                    ui.log_append(log, item)
         except _queue.Empty:
             pass
         root.after(120, _poll)
@@ -9936,6 +9970,8 @@ def launch_gui(defaults=None):
         for b in (run_btn, self_btn, list_btn):
             b.config(state="disabled")
         stop_btn.config(state="normal")
+        status_var.set({"convert": "Converting ...", "selftest": "Running the self-test ...",
+                        "list": "Listing the formats ..."}[mode])
         q.put("\n===== %s =====\n" % {"convert": "conversion",
                                       "selftest": "self-test",
                                       "list": "formats"}[mode])
@@ -9984,6 +10020,19 @@ def launch_gui(defaults=None):
     run_btn.config(command=lambda: _start("convert"))
     self_btn.config(command=lambda: _start("selftest"))
     list_btn.config(command=lambda: _start("list"))
+
+    def _quit():
+        # 2026-12-02: a conversion still running is stopped with the window (before, Quit or the
+        # close box left its subprocess running unseen -- a SnapPy table scan for minutes)
+        proc = _proc.get("p")
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:  # noqa: BLE001
+                pass
+        root.destroy()
+    quit_btn.config(command=_quit)
+    root.protocol("WM_DELETE_WINDOW", _quit)
 
     q.put("Paste a knot or link code in any notation and press Convert.\n"
           "Everything is routed through the signed DT code, so you get the same\n"

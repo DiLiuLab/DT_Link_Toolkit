@@ -116,6 +116,13 @@ What is new in V4.3
   ('DT: [(4,6,8,10,2)]', 'DT: [(8,10,12),(2,4,6)]') is refused in one line
   by ``--nongui`` and ``--demo`` and in the error window of the GUI's Load;
   each ended in a traceback.  Codes spherogram reads run exactly as before.
+* (2026-12-02) The window wears the toolkit's shared look (dtlink_ui.py,
+  the AZBMOST design): a header, a "Root diagram" card, round "?" buttons
+  (macOS drew the light-blue tk.Buttons grey) whose help opens in the shared
+  help window with its title (the old notice dropped it), and a quiet hint
+  bar.  Fix: the hint bar and the plot's toolbar are packed ahead of the
+  drawing, so a short window shrinks the drawing instead of hiding them (the
+  hint bar was hidden at the default size).  Passages are unchanged.
 * (2026-10-20, round 4b) The [info] lines and the ``dt_flip_vector_note`` of
   a followed unflagged root say that the root is written with its vector
   (they said only flagged codes were); the one-line no-diagram refusal of
@@ -3482,7 +3489,12 @@ def _make_figure_panel(fig, ax, master, tk, ttk, click_callback,
             widget = canvas.get_tk_widget()
             widget.pack(fill=tk.BOTH, expand=True)
             try:
-                NavigationToolbar2Tk(canvas, master).update()
+                toolbar = NavigationToolbar2Tk(canvas, master)
+                toolbar.update()
+                # 2026-12-02: packed ahead of the canvas, so a short window shrinks the
+                # drawing and never squeezes the toolbar out of sight (it used to)
+                toolbar.pack_forget()
+                toolbar.pack(side=tk.BOTTOM, fill=tk.X, before=widget)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -3574,6 +3586,16 @@ def _make_figure_panel(fig, ax, master, tk, ttk, click_callback,
 # --------------------------------------------------------------------------- #
 #  Windowed application: every passage is a new window
 # --------------------------------------------------------------------------- #
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; --nongui and --demo never import it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 class StrandPassageApp(object):
     def __init__(self, root, tk, ttk, dt_string, negative_even="over",
                  use_snappy_global=True, gui_backend="auto",
@@ -3602,6 +3624,7 @@ class StrandPassageApp(object):
         self.windows: List[Any] = []
         self.step_count = 0
         self.tile = TILE
+        self.ui = _dtlink_ui()      # 2026-12-02: the toolkit's shared look
 
         self._build_root_controls(dt_string)
         self.load()
@@ -3631,7 +3654,8 @@ class StrandPassageApp(object):
         return normalize_drawing_options(self.drawing_options)
 
     def _show_help(self, title, message):
-        self._toast(self.root, message)
+        # a help window with its title (the old toast dropped the title)
+        self.ui.show_help(self.root, title, message, key="strand:" + title)
 
     def _show_snappy_help(self):
         self._show_help(
@@ -3655,45 +3679,47 @@ class StrandPassageApp(object):
         tk, ttk = self.tk, self.ttk
         self.root.title("DT Link Toolkit strand passage V%s  -  click a crossing to "
                         "branch a new window" % VERSION)
-        controls = ttk.Frame(self.root, padding=6)
+        ui = self.ui
+        outer = ttk.Frame(self.root, padding=(20, 12, 20, 0))
+        outer.pack(side=tk.TOP, fill=tk.X)
+        controls = ui.Card(outer, "Root diagram")
         controls.pack(side=tk.TOP, fill=tk.X)
         bar = ttk.Frame(controls)
         bar.pack(side=tk.TOP, fill=tk.X)
-        ttk.Label(bar, text="DT code:").pack(side=tk.LEFT)
+        ui.field_label(bar, "DT code:").pack(side=tk.LEFT)
         self.dt_var = tk.StringVar(value=dt_string or DEFAULT_DT)
         ttk.Entry(bar, textvariable=self.dt_var, width=58).pack(
-            side=tk.LEFT, padx=4, fill=tk.X, expand=True)
-        ttk.Button(bar, text="Load / new root", command=self.load).pack(
-            side=tk.LEFT, padx=2)
+            side=tk.LEFT, padx=(8, 8), fill=tk.X, expand=True)
+        ttk.Button(bar, text="Load / new root", command=self.load,
+                   style="Accent.TButton").pack(side=tk.LEFT, padx=2)
+
+        opts = ttk.Frame(controls)
+        opts.pack(side=tk.TOP, fill=tk.X, pady=(8, 0))
         self.snappy_var = tk.BooleanVar(value=self.use_snappy_global)
-        ttk.Checkbutton(bar, text="SnapPy global", variable=self.snappy_var
-                        ).pack(side=tk.LEFT, padx=6)
-        tk.Button(bar, text="?", width=2, bg="#dbeafe", activebackground="#bfdbfe",
-                  relief=tk.RAISED, command=self._show_snappy_help
-                  ).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Checkbutton(opts, text="SnapPy global", variable=self.snappy_var
+                        ).pack(side=tk.LEFT)
+        ui.HelpButton(opts, command=self._show_snappy_help).pack(side=tk.LEFT, padx=(4, 22))
 
         # Backtrack-assisted simplification controls (V3.4).
         self.backtrack_var = tk.BooleanVar(value=self.init_backtrack_enabled)
-        ttk.Checkbutton(bar, text="Backtrack simplify",
-                        variable=self.backtrack_var).pack(side=tk.LEFT, padx=(8, 2))
-        ttk.Label(bar, text="rounds").pack(side=tk.LEFT)
+        ttk.Checkbutton(opts, text="Backtrack simplify",
+                        variable=self.backtrack_var).pack(side=tk.LEFT, padx=(0, 8))
+        ui.field_label(opts, "rounds").pack(side=tk.LEFT)
         self.backtrack_rounds_var = tk.StringVar(value=str(self.init_backtrack_rounds))
-        ttk.Entry(bar, textvariable=self.backtrack_rounds_var, width=5).pack(
-            side=tk.LEFT, padx=(1, 4))
-        ttk.Label(bar, text="steps").pack(side=tk.LEFT)
+        ttk.Entry(opts, textvariable=self.backtrack_rounds_var, width=5).pack(
+            side=tk.LEFT, padx=(4, 10))
+        ui.field_label(opts, "steps").pack(side=tk.LEFT)
         self.backtrack_steps_var = tk.StringVar(value=str(self.init_backtrack_steps))
-        ttk.Entry(bar, textvariable=self.backtrack_steps_var, width=5).pack(
-            side=tk.LEFT, padx=(1, 4))
-        tk.Button(bar, text="?", width=2, bg="#dbeafe", activebackground="#bfdbfe",
-                  relief=tk.RAISED, command=self._show_backtrack_help
-                  ).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Entry(opts, textvariable=self.backtrack_steps_var, width=5).pack(
+            side=tk.LEFT, padx=(4, 4))
+        ui.HelpButton(opts, command=self._show_backtrack_help).pack(side=tk.LEFT, padx=(4, 4))
 
         order_bar = ttk.Frame(controls)
-        order_bar.pack(side=tk.TOP, fill=tk.X, pady=(4, 0))
-        ttk.Label(order_bar, text="Crossing labels:").pack(side=tk.LEFT)
+        order_bar.pack(side=tk.TOP, fill=tk.X, pady=(8, 0))
+        ui.field_label(order_bar, "Crossing labels:").pack(side=tk.LEFT)
         self.crossing_input_var = tk.StringVar(value=self.init_crossing_input)
         ttk.Entry(order_bar, textvariable=self.crossing_input_var, width=66).pack(
-            side=tk.LEFT, padx=(4, 8), fill=tk.X, expand=True)
+            side=tk.LEFT, padx=(8, 8), fill=tk.X, expand=True)
         ttk.Button(order_bar, text="Load drawing session",
                    command=self.load_drawing_session).pack(side=tk.LEFT, padx=2)
         ttk.Button(order_bar, text="Close passage windows",
@@ -3793,8 +3819,8 @@ class StrandPassageApp(object):
             self._root_content.pack(fill=tk.BOTH, expand=True)
         for child in self._root_content.winfo_children():
             child.destroy()
-        ttk.Label(self._root_content, text=message, foreground="#a11",
-                  wraplength=700, padding=12).pack(anchor="w")
+        ttk.Label(self._root_content, text=message, style="Error.TLabel",
+                  wraplength=700, padding=(20, 12)).pack(anchor="w")
 
     # ---- create one step window (root uses the main window, others Toplevel) ---
     def open_step_window(self, diagram, note, snap, passage_log, parent=None,
@@ -3833,8 +3859,8 @@ class StrandPassageApp(object):
         paned = ttk.PanedWindow(host, orient=tk.HORIZONTAL)
         paned.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-        left = ttk.Frame(paned, padding=4)
-        right = ttk.Frame(paned, padding=(6, 4))
+        left = ttk.Frame(paned, padding=(16, 8, 6, 8))
+        right = ttk.Frame(paned, padding=(10, 8, 20, 8))
         paned.add(left, weight=4)
         paned.add(right, weight=2)
 
@@ -3894,16 +3920,18 @@ class StrandPassageApp(object):
         win["panel"] = panel
 
         # properties read-out (with a vertical scrollbar)
-        ttk.Label(right, text=title, font=("TkDefaultFont", 10, "bold")
-                  ).pack(anchor="w")
+        ttk.Label(right, text=title, style="Section.TLabel"
+                  ).pack(anchor="w", pady=(0, 6))
         text_wrap = ttk.Frame(right)
         text_wrap.pack(anchor="w", fill=tk.BOTH, expand=True)
         scroll = ttk.Scrollbar(text_wrap, orient=tk.VERTICAL)
         report = tk.Text(text_wrap, width=54, height=32, wrap="word",
-                         font=("TkFixedFont", 9), relief="flat",
-                         background="#faf9f6", yscrollcommand=scroll.set)
+                         font="AzbMono", relief="flat", padx=10, pady=8,
+                         background=self.ui.C.LOG_BG, highlightthickness=1,
+                         highlightbackground=self.ui.C.BORDER,
+                         highlightcolor=self.ui.C.BORDER, yscrollcommand=scroll.set)
         scroll.config(command=report.yview)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y, padx=(2, 0))
         report.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         win["report"] = report
 
@@ -3966,11 +3994,13 @@ class StrandPassageApp(object):
             redraw_window()
 
         # hint bar
-        ttk.Label(host, relief="groove", anchor="w", padding=(6, 2),
+        # (packed ahead of the split view, so a short window never squeezes it out)
+        ttk.Label(host, anchor="w", padding=(20, 7), style="Footer.Status.TLabel",
                   text=("Hover a crossing: the cursor turns into a pointing "
                         "hand where a strand passage can be performed. Click to "
                         "branch a new window.")
-                  ).pack(side=tk.BOTTOM, fill=tk.X)
+                  ).pack(side=tk.BOTTOM, fill=tk.X, before=paned)
+        self.ui.hairline(host).pack(side=tk.BOTTOM, fill=tk.X, before=paned)
 
         redraw_window()
 
@@ -4001,8 +4031,9 @@ class StrandPassageApp(object):
         tk, ttk = self.tk, self.ttk
         top = tk.Toplevel(parent)
         top.title("notice")
-        ttk.Label(top, text=message, padding=12, wraplength=420).pack()
-        ttk.Button(top, text="OK", command=top.destroy).pack(pady=(0, 8))
+        ttk.Label(top, text=message, padding=(20, 16), wraplength=420).pack()
+        ttk.Button(top, text="OK", command=top.destroy,
+                   style="Accent.TButton").pack(pady=(0, 14))
 
 
 def run_gui(dt_string=None, negative_even="over", use_snappy_global=True,
@@ -4016,7 +4047,11 @@ def run_gui(dt_string=None, negative_even="over", use_snappy_global=True,
 
     root = tk.Tk()
     D.apply_tk_window_icon(root, tk)
-    root.geometry("1240x820")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design); the
+    # window keeps its own icon (the 4BL rosette)
+    ui = _dtlink_ui()
+    ui.tool_window(root, "Strand passage", tool="strand-passage", version="V" + VERSION, icon_png=None)
+    ui.fit_geometry(root, 1240, 900)
     StrandPassageApp(root, tk, ttk, dt_string,
                      negative_even=negative_even,
                      use_snappy_global=use_snappy_global,

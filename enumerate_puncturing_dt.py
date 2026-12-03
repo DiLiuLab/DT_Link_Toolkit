@@ -62,7 +62,10 @@ split_dt_flips reads); a bare code's atlas, report and JSON are unchanged.
 scorer's wording (what this tool reads, and that dt_converter.py converts
 other spellings), without the per-process object address the old line named
 ('<ast.Name object at 0x...>'); every other message and every atlas are
-unchanged.
+unchanged.  Still 1.1 (2026-12-02): the window wears the toolkit's shared look
+(dtlink_ui.py, the AZBMOST design): a header, cards, round "?" buttons whose
+texts open in a help window (they were message boxes), a coloured log and a
+footer with Run; every field, value and atlas are unchanged.
 
 Drawing settings follow the "Write raw-grouping figure" option in
 score_diagramV2_6.py -- shaped-tutte layout, ellipse boundary, aspect 1.0,
@@ -1799,6 +1802,16 @@ HELP = {
 }
 
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def launch_gui(defaults=None):
     """Tkinter front-end: fill in the parameters and press Run.  Used when the script
     is started with no arguments or with --gui; falls back to a CLI run without Tk."""
@@ -1820,8 +1833,22 @@ def launch_gui(defaults=None):
         return str(getattr(defaults, name, fallback)) if defaults is not None else str(fallback)
 
     root.title("Puncture atlas  —  enumerate_puncturing_dt %s" % VERSION)
-    frm = tk.Frame(root, padx=10, pady=8)
-    frm.pack(fill="x")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): header, cards, footer
+    from tkinter import ttk
+    ui = _dtlink_ui()
+    ui.tool_window(root, "Puncture atlas", tool="puncture", version=VERSION)
+    ui.fit_geometry(root, 1120, 860)
+    status_var = tk.StringVar(value="Paste a DT code and press Run.")
+    footer = ui.Footer(root, textvariable=status_var)
+    footer.pack(side="bottom", fill="x")
+    ui.hairline(root).pack(side="bottom", fill="x")
+    footer.add_button("Quit", root.destroy, width=8)
+    run_btn = footer.add_button("Run", primary=True, width=12)
+    body = ttk.Frame(root, padding=(20, 14, 20, 16))
+    body.pack(side="top", fill="both", expand=True)
+    body.columnconfigure(0, weight=1)
+    body.columnconfigure(1, weight=1)
+    body.rowconfigure(2, weight=1)
 
     _save_dialog = {
         "svg": [("SVG figure", "*.svg"), ("PNG image", "*.png")],
@@ -1840,83 +1867,83 @@ def launch_gui(defaults=None):
         return _browse
 
     def _help_badge(parent, key):
-        title, body = HELP[key]
-        lbl = tk.Label(parent, text=" ? ", fg="#08306b", bg="#add8e6",
-                       font=("TkDefaultFont", 9, "bold"), cursor="hand2",
-                       relief="raised", bd=1)
-        lbl.bind("<Button-1>", lambda e, t=title, b=body: messagebox.showinfo(t, b))
-        return lbl
+        # the round "?" (it was a light-blue label); its text opens in a help window
+        title, text = HELP[key]
+        return ui.HelpButton(parent, command=lambda t=title, b=text, k=key: ui.show_help(root, t, b, key=k))
 
     vars_ = {}
+    diagram = ui.Card(body, "Diagram")
+    diagram.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+    output = ui.Card(body, "Output files", subtitle="blank = skip")
+    output.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(0, 12))
+    drawing = ui.Card(body, "Drawing")
+    drawing.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(0, 12))
+    for card in (diagram, output):
+        card.columnconfigure(1, weight=1)
 
-    def _full_row(key, label, val, browse=False):
+    def _full_row(card, r, key, label, val, browse=False):
         v = tk.StringVar(value=str(val))
         vars_[key] = v
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=2)
-        tk.Label(row, text=label, width=22, anchor="w").pack(side="left")
-        tk.Entry(row, textvariable=v).pack(side="left", fill="x", expand=True, padx=4)
-        _help_badge(row, key).pack(side="left", padx=(2, 4))
+        ui.field_label(card, label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 10))
+        ttk.Entry(card, textvariable=v).grid(row=r, column=1, sticky="ew", pady=3)
+        _help_badge(card, key).grid(row=r, column=2, padx=(8, 0), pady=3)
         if browse and key in _save_dialog:
             ft = _save_dialog[key]
-            tk.Button(row, text="Browse…",
-                      command=_make_browser(v, ft, ft[0][1].lstrip("*"))).pack(side="left")
+            ttk.Button(card, text="Browse…",
+                       command=_make_browser(v, ft, ft[0][1].lstrip("*"))).grid(row=r, column=3, padx=(8, 0))
         return v
 
-    _full_row("dt", "DT code", dv("dt", DEFAULT_DT))
-    _full_row("svg", "Atlas SVG (blank=skip)",
+    _full_row(diagram, 0, "dt", "DT code", dv("dt", DEFAULT_DT))
+    _full_row(output, 0, "svg", "Atlas SVG",
               (getattr(defaults, "svg", "") or "puncture_atlas.svg") if defaults else
               "puncture_atlas.svg", browse=True)
-    _full_row("json", "JSON out (blank=skip)",
+    _full_row(output, 1, "json", "JSON out",
               (getattr(defaults, "json", "") or "") if defaults else "", browse=True)
 
-    def _num_pair(*specs):
-        # two single-number fields sharing one row (narrow entries)
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=2)
-        for key, label, val in specs:
-            v = tk.StringVar(value=str(val))
-            vars_[key] = v
-            tk.Label(row, text=label, width=16, anchor="w").pack(side="left")
-            tk.Entry(row, textvariable=v, width=8).pack(side="left", padx=(0, 2))
-            _help_badge(row, key).pack(side="left", padx=(2, 18))
+    def _num_field(r, c, key, label, val):
+        v = tk.StringVar(value=str(val))
+        vars_[key] = v
+        ui.field_label(drawing, label).grid(row=r, column=3 * c, sticky="w", pady=3, padx=(0 if c == 0 else 18, 8))
+        ttk.Entry(drawing, textvariable=v, width=8).grid(row=r, column=3 * c + 1, sticky="w", pady=3)
+        _help_badge(drawing, key).grid(row=r, column=3 * c + 2, padx=(6, 0), pady=3)
 
-    _num_pair(("cols", "Panels per row", dv("cols", 5)),
-              ("max_panels", "Max panels (0=all)", dv("max_panels", 0)))
-    _num_pair(("decompress", "Decompress / auto", dv("decompress", DEFAULT_DECOMPRESS)),
-              ("com_expand", "COM expand", dv("com_expand", 0.0)))
+    _num_field(0, 0, "cols", "Panels per row", dv("cols", 5))
+    _num_field(0, 1, "max_panels", "Max panels (0=all)", dv("max_panels", 0))
+    _num_field(1, 0, "decompress", "Decompress / auto", dv("decompress", DEFAULT_DECOMPRESS))
+    _num_field(1, 1, "com_expand", "COM expand", dv("com_expand", 0.0))
 
-    ordrow = tk.Frame(frm)
-    ordrow.pack(fill="x", pady=2)
-    tk.Label(ordrow, text="Panel order", width=16, anchor="w").pack(side="left")
+    ui.field_label(drawing, "Panel order").grid(row=2, column=0, sticky="w", pady=3, padx=(0, 8))
     order_var = tk.StringVar(value=str(getattr(defaults, "order", DEFAULT_ORDER)
                                        if defaults else DEFAULT_ORDER))
     vars_["order"] = order_var
-    tk.OptionMenu(ordrow, order_var, *ORDERINGS).pack(side="left", padx=(0, 2))
-    _help_badge(ordrow, "order").pack(side="left", padx=(2, 18))
+    order_cell = ttk.Frame(drawing)
+    order_cell.grid(row=2, column=1, columnspan=5, sticky="w", pady=3)
+    ui.OptionMenu(order_cell, order_var, *ORDERINGS).pack(side="left")
+    _help_badge(order_cell, "order").pack(side="left", padx=(6, 0))
 
-    chkrow = tk.Frame(frm)
-    chkrow.pack(fill="x", pady=(6, 2))
+    chk = ui.Card(body, "Options")
+    chk.grid(row=2, column=0, columnspan=2, sticky="new", pady=(0, 12))
     flags = {}
-    for key, text in (("labels", "Show DT labels"),
-                      ("crossing_ids", "Show crossing IDs"),
-                      ("distinguish_chirality", "Keep chirality apart"),
-                      ("raster", "Rasterize panels"),
-                      ("verify", "Verify grouping"),
-                      ("list_faces", "List faces only")):
+    for i, (key, text) in enumerate((("labels", "Show DT labels"),
+                                     ("crossing_ids", "Show crossing IDs"),
+                                     ("distinguish_chirality", "Keep chirality apart"),
+                                     ("raster", "Rasterize panels"),
+                                     ("verify", "Verify grouping"),
+                                     ("list_faces", "List faces only"))):
         bv = tk.BooleanVar(value=bool(getattr(defaults, key, False)) if defaults else False)
         flags[key] = bv
-        tk.Checkbutton(chkrow, text=text, variable=bv).pack(side="left")
-        _help_badge(chkrow, key).pack(side="left", padx=(2, 12))
+        r, c = divmod(i, 3)
+        cell = ttk.Frame(chk)
+        cell.grid(row=r, column=c, sticky="w", padx=(0, 28), pady=2)
+        ttk.Checkbutton(cell, text=text, variable=bv).pack(side="left")
+        _help_badge(cell, key).pack(side="left", padx=(4, 0))
 
-    btnrow = tk.Frame(frm)
-    btnrow.pack(fill="x", pady=(8, 2))
-    run_btn = tk.Button(btnrow, text="Run", width=12)
-    run_btn.pack(side="left")
-    tk.Button(btnrow, text="Quit", width=8, command=root.destroy).pack(side="right")
-
-    log = scrolledtext.ScrolledText(root, width=104, height=22, font=("Menlo", 9))
-    log.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+    log_view = ui.LogView(body, height=18)
+    log_view.grid(row=3, column=0, columnspan=2, sticky="nsew")
+    body.rowconfigure(2, weight=0)
+    body.rowconfigure(3, weight=1)
+    log = log_view.text
+    log.configure(width=104)
 
     q = _queue.Queue()
     _done = object()
@@ -1928,9 +1955,9 @@ def launch_gui(defaults=None):
                 item = q.get_nowait()
                 if item is _done:
                     run_btn.config(state="normal")
+                    status_var.set("Done.")
                 else:
-                    log.insert("end", item)
-                    log.see("end")
+                    ui.log_append(log, item)
         except _queue.Empty:
             pass
         root.after(120, _poll)
@@ -1958,6 +1985,7 @@ def launch_gui(defaults=None):
             q.put("Invalid parameter: %s\n" % exc)
             return
         run_btn.config(state="disabled")
+        status_var.set("Running ...")
         q.put("\n===== run started =====\n")
 
         def _worker():

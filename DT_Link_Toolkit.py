@@ -14,6 +14,7 @@ Tools:
     strand-passage   Strand-passage explorer (GUI / --nongui / --demo)
     score            Diagram generation, deduplication, and scoring
     puncture         Atlas of the plane drawings, one per punctured face
+    grid             Minimal grid diagram (arc presentation) and its 3-D lift
     bing             Bing double of a knot or of one link component
     canonical        Canonical DT code and diagram symmetry
     crossings        Symmetry-distinct crossings N (exact sphere maps, four materials)
@@ -53,6 +54,17 @@ capability ``needs`` (the figure tool needs ``skimage``, which typically lives i
 the plain Python 3 rather than Sage); such a tool is steered to an interpreter
 that satisfies them for both its GUI and headless runs.  Override the choice with
 ``--interp sage`` or ``--interp python``, and re-probe with ``--rescan``.
+
+The window (2026-12-02: the toolkit's shared look, ``dtlink_ui.py``, a port of the
+AZBMOST design; without that file it runs unstyled) lists every tool with its icon,
+purpose and resolved script; a click starts it with the arguments typed above the
+list, and its "?" shows the tool's ``--help``.  The interpreters are probed in the
+background, so a cold Sage start no longer freezes the window, and what a started
+tool prints (stdout and stderr) is followed into the log on the right -- tools without
+a window (grid, bing, find) used to print only to the terminal the launcher came from,
+or nowhere when it was opened from the Dock -- and kept in a file under
+``~/.cache/dt_link_toolkit/logs/`` (the newest 40), so a tool keeps running and
+writing after the launcher closes.
 """
 
 from __future__ import annotations
@@ -519,6 +531,67 @@ def apply_window_icon(window, tk_module):
         return None
 
 
+REPO_URL = "https://github.com/DiLiuLab/DT_Link_Toolkit"
+LOG_DIR = CACHE_DIR / "logs"     # one file per tool started from the window (its stdout + stderr)
+LOG_KEEP = 40                    # the newest this many run logs are kept
+
+
+def _load_ui():
+    """The toolkit's shared look (dtlink_ui.py beside this file), or None: the
+    launcher then runs unstyled, exactly as before the 2026-12 restyle."""
+    if str(PROJECT_DIR) not in sys.path:
+        sys.path.insert(0, str(PROJECT_DIR))
+    try:
+        import dtlink_ui  # type: ignore
+        return dtlink_ui
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _prune_logs() -> None:
+    try:
+        logs = sorted(LOG_DIR.glob("*.log"), key=lambda q: q.stat().st_mtime)
+        for old in logs[:-LOG_KEEP]:
+            old.unlink()
+    except OSError:
+        pass
+
+
+ARGS_HELP = """\
+The text here is passed, word for word, to the tool you click, as if you had
+typed it after the tool's name on the command line:
+
+    DT_Link_Toolkit.py draw --dt "DT: [(4,6,2)]"
+
+is the same as typing  --dt "DT: [(4,6,2)]"  here and clicking draw.
+
+Quote anything that contains spaces.  A DT code with its flip vector (which
+fixes the chirality, and for a composite diagram which realisation) is ONE
+quoted argument:
+
+    --dt "DT: [(4, 6, 2)], [1,1,0]"
+
+Leave the box empty to open a tool's own window.  Tools marked "output in the
+log" (grid, bing, find) have no window: they run with these arguments and what
+they print appears in the log on the right (and in a log file, whose path the
+log names).  The ? beside a tool shows its --help."""
+
+INTERP_HELP = """\
+The toolkit runs under Sage's Python (which brings the Sage algebra) or under
+a plain Python 3.  The launcher asks each one once what it can do and keeps
+the answer in a cache:
+
+  tkagg     can matplotlib open a Tk window?   (every tool with a window)
+  sage      is the Sage library importable?    (Jones polynomials under Sage)
+  snappy    is SnapPy importable?
+  skimage   is scikit-image importable?        (the figure tool)
+
+A tool with a window is started in an interpreter whose Tk backend works; a
+tool without one prefers Sage.  Re-scan asks again, ignoring the cache (a cold
+Sage start can take a minute; the window stays usable meanwhile).  On the
+command line, --interp sage / --interp python forces the choice."""
+
+
 def gui_launcher(prefer: str = "auto") -> int:
     try:
         import tkinter as tk
@@ -527,115 +600,372 @@ def gui_launcher(prefer: str = "auto") -> int:
         sys.stderr.write("error: the graphical launcher needs Tkinter: {}\n".format(exc))
         sys.stderr.write("Falling back to the text menu.\n\n")
         return text_menu(prefer)
+    import queue
+    import threading
+    import webbrowser
 
+    ui = _load_ui()
     root = tk.Tk()
     root.title("DT Link Toolkit")
-    root.minsize(720, 480)
+    root.minsize(980, 620)
     icon_image = apply_window_icon(root, tk)
+    if ui is not None:
+        ui.apply_theme(root, "dt_link")
+        ui.fit_geometry(root, 1220, 780)
+    events: "queue.Queue[Tuple[str, object]]" = queue.Queue()   # worker threads -> Tk thread
+    state: Dict[str, object] = {"probing": False, "help": {}, "running": 0}
 
-    outer = ttk.Frame(root, padding=12)
-    outer.pack(fill="both", expand=True)
+    # --- header ---------------------------------------------------------------
+    found_scripts = {tool.key: resolve_script(tool) for tool in TOOLS}
+    n_found = sum(1 for v in found_scripts.values() if v is not None)
+    if ui is not None:
+        header = ui.Header(root, "dt_link",
+                           subtitle="Draw, score and convert knot and link diagrams from signed DT codes"
+                                    "  ·  launcher for its {} tools".format(len(TOOLS)),
+                           icon_size=52)
+        header.pack(side="top", fill="x")
+        ui.Pill(header.title_label.master, text="{} of {} tools found".format(n_found, len(TOOLS)),
+                fill=ui.C.SUBTLE, fg=ui.C.TEXT_2, outline=ui.C.BORDER,
+                bg=ui.C.BG).pack(side="left", padx=(10, 0), pady=(4, 0))
+        right = header.right
+        ui.hairline(root).pack(side="top", fill="x")
+        link = ttk.Label(right, text=REPO_URL.replace("https://", ""), cursor="hand2", style="Link.TLabel")
+        link.pack(anchor="e")
+        link.bind("<Button-1>", lambda _e: webbrowser.open_new_tab(REPO_URL))
+    else:
+        head = ttk.Frame(root, padding=(12, 12, 12, 0))
+        head.pack(side="top", fill="x")
+        if icon_image is not None:
+            try:                                       # ~51 px badge beside the title
+                badge = icon_image.subsample(5, 5)
+                lbl = ttk.Label(head, image=badge)
+                lbl._image = badge                     # keep a reference alive
+                lbl.pack(side="left", padx=(0, 10))
+            except Exception:  # noqa: BLE001
+                pass
+        titles = ttk.Frame(head)
+        titles.pack(side="left", fill="x", expand=True)
+        ttk.Label(titles, text="DT Link Toolkit", font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
 
-    header = ttk.Frame(outer)
-    header.pack(fill="x")
-    if icon_image is not None:
-        try:                                       # ~51 px badge beside the title
-            badge = icon_image.subsample(5, 5)
-            lbl = ttk.Label(header, image=badge)
-            lbl._image = badge                     # keep a reference alive
-            lbl.pack(side="left", padx=(0, 10))
-        except Exception:  # noqa: BLE001
-            pass
-    titles = ttk.Frame(header)
-    titles.pack(side="left", fill="x", expand=True)
-    ttk.Label(titles, text="DT Link Toolkit",
-              font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
-    ttk.Label(titles, text="Choose a tool. Optional arguments are passed straight "
-                           "to it (for example: --dt \"DT: [(4,6,2)]\"; a DT code "
-                           "with its flip vector, which fixes the chirality, is "
-                           "one quoted argument: --dt \"DT: [(4, 6, 2)], [1,1,0]\").",
-              wraplength=680, foreground="#555").pack(anchor="w", pady=(2, 0))
-    ttk.Frame(outer).pack(pady=5)
+    # --- footer (packed before the body, so the body takes what is left) ------
+    footer_var = tk.StringVar(value="Probing interpreters ...")
+    if ui is not None:
+        footer = ui.Footer(root, textvariable=footer_var)
+        footer.pack(side="bottom", fill="x")
+        ui.hairline(root).pack(side="bottom", fill="x")
+        rescan_btn = footer.add_button("Re-scan", lambda: refresh(True))
+        footer.add_button("Quit", root.destroy)
+    else:
+        status = ttk.Frame(root, padding=(12, 8, 12, 12))
+        status.pack(side="bottom", fill="x")
+        ttk.Label(status, textvariable=footer_var, foreground="#555").pack(side="left")
+        ttk.Button(status, text="Quit", command=root.destroy).pack(side="right")
+        rescan_btn = ttk.Button(status, text="Re-scan", command=lambda: refresh(True))
+        rescan_btn.pack(side="right", padx=(0, 8))
 
-    args_row = ttk.Frame(outer)
-    args_row.pack(fill="x", pady=(0, 10))
-    ttk.Label(args_row, text="Arguments:").pack(side="left")
+    # --- body -------------------------------------------------------------------
+    body = ttk.Frame(root, padding=(22, 16, 22, 16) if ui is not None else 12)
+    body.pack(side="top", fill="both", expand=True)
+    body.columnconfigure(0, weight=3, uniform="cols")
+    body.columnconfigure(1, weight=2, uniform="cols")
+    body.rowconfigure(1, weight=1)
+
+    def show_text(key: str, title: str, message: str) -> None:
+        if ui is not None:
+            ui.show_help(root, title, message, key=key)
+            return
+        from tkinter import messagebox
+        messagebox.showinfo(title, message)
+
+    if ui is not None:
+        args_card = ui.Card(body, "Arguments", help_command=lambda: show_text("args", "Arguments", ARGS_HELP),
+                            subtitle="optional, passed to the tool you click")
+    else:
+        args_card = ttk.LabelFrame(body, text="Arguments", padding=10)
+    args_card.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
+    args_card.columnconfigure(0, weight=1)
     args_var = tk.StringVar()
-    args_entry = ttk.Entry(args_row, textvariable=args_var)
-    args_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+    args_entry = ttk.Entry(args_card, textvariable=args_var)
+    args_entry.grid(row=0, column=0, sticky="ew")
+    ttk.Label(args_card, style="Hint.TLabel" if ui is not None else "TLabel",
+              text="For example --dt \"DT: [(4,6,2)]\".  A DT code with its flip vector, which fixes the "
+                   "chirality, is one quoted argument: --dt \"DT: [(4, 6, 2)], [1,1,0]\".  "
+                   "Empty: open the tool's own window.").grid(row=1, column=0, sticky="w", pady=(6, 0))
 
-    table = ttk.Frame(outer)
-    table.pack(fill="both", expand=True)
-    table.columnconfigure(1, weight=1)
+    tool_rows: Dict[str, object] = {}
+    if ui is not None:
+        tools = ui.ToolList(body, title="Tools", columns=2)
+        tools.grid(row=1, column=0, sticky="nsew")
+        for tool in TOOLS:
+            script = found_scripts[tool.key]
+            desc = tool.desc + "\n" + (script.name if script is not None else "(not found)")
+            if tool.gui == "never":
+                desc += "  ·  output in the log"
+            row = tools.add(tool.key, command=lambda t=tool: run_tool(t), description=desc,
+                            icon="tool:" + tool.key, help_command=lambda t=tool: show_tool_help(t))
+            if script is None:
+                row.configure(state="disabled")
+            tool_rows[tool.key] = row
+    else:
+        table = ttk.Frame(body)
+        table.grid(row=1, column=0, sticky="nsew")
+        table.columnconfigure(1, weight=1)
+        for r, tool in enumerate(TOOLS):
+            script = found_scripts[tool.key]
+            btn = ttk.Button(table, text=tool.key, width=16, command=lambda t=tool: run_tool(t))
+            btn.grid(row=r, column=0, sticky="w", pady=3)
+            if script is None:
+                btn.state(["disabled"])
+            cell = ttk.Frame(table)
+            cell.grid(row=r, column=1, sticky="we", padx=(10, 0))
+            ttk.Label(cell, text=tool.desc).pack(anchor="w")
+            ttk.Label(cell, text=script.name if script is not None else "(not found)",
+                      foreground="#777").pack(anchor="w")
+            tool_rows[tool.key] = btn
 
-    log = tk.Text(outer, height=8, wrap="word")
+    side = ttk.Frame(body)
+    side.grid(row=1, column=1, sticky="nsew", padx=(18, 0))
+    side.columnconfigure(0, weight=1)
+    side.rowconfigure(1, weight=1)
+    if ui is not None:
+        interp_card = ui.Card(side, "Interpreters",
+                              help_command=lambda: show_text("interp", "Interpreters", INTERP_HELP))
+    else:
+        interp_card = ttk.LabelFrame(side, text="Interpreters", padding=10)
+    interp_card.grid(row=0, column=0, sticky="ew")
+    interp_card.columnconfigure(0, weight=1)
+    interp_body = ttk.Frame(interp_card)
+    interp_body.grid(row=0, column=0, sticky="ew")
+    interp_body.columnconfigure(0, weight=1)
+
+    if ui is not None:
+        log_view = ui.LogView(side, height=12)
+        log_view.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
+        log = log_view.text
+    else:
+        log = tk.Text(side, height=8, wrap="word")
+        log.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
     log.configure(state="disabled")
 
     def say(msg: str) -> None:
+        text = msg.rstrip("\n") + "\n"
+        if ui is not None:
+            ui.log_append(log, text)
+            return
         log.configure(state="normal")
-        log.insert("end", msg.rstrip() + "\n")
+        log.insert("end", text)
         log.see("end")
         log.configure(state="disabled")
 
+    # --- interpreters (probed in a worker thread: a cold Sage start can take minutes) ----
+    def show_interpreters(found: List[Interp], gui_i: Optional[Interp], head_i: Optional[Interp],
+                          notes: List[str]) -> None:
+        for child in interp_body.winfo_children():
+            child.destroy()
+        r = 0
+        for interp in found:
+            caps = [c for c in ("tkagg", "sage", "snappy", "skimage") if interp.has(c)]
+            text = "{}  ·  Python {}".format(interp.display, interp.caps.get("version", "?"))
+            if ui is not None:
+                kind = "ok" if (interp.has("tkagg") or interp.has("sage")) else "warn"
+                if interp.caps.get("error"):
+                    kind = "error"
+                ui.StatusChip(interp_body, text=text, kind=kind, label_style="TLabel").grid(
+                    row=r, column=0, sticky="w")
+            else:
+                ttk.Label(interp_body, text=text).grid(row=r, column=0, sticky="w")
+            r += 1
+            detail = "has: " + (", ".join(caps) or "none")
+            reason = interp.caps.get("error") or (None if interp.has("tkagg") else interp.caps.get("tkagg_error"))
+            if reason:
+                detail += "  ·  " + ("no GUI: " if not interp.caps.get("error") else "") + str(reason)
+            ttk.Label(interp_body, text=detail, style="Hint.TLabel" if ui is not None else "TLabel",
+                      wraplength=400, justify="left").grid(row=r, column=0, sticky="w", padx=(16, 0),
+                                                          pady=(0, 4))
+            r += 1
+        for label, interp in (("GUI tools", gui_i), ("headless", head_i)):
+            row = ttk.Frame(interp_body)
+            row.grid(row=r, column=0, sticky="w", pady=(6 if label == "GUI tools" else 0, 0))
+            ttk.Label(row, text=label + "  →  ", style="Field.TLabel" if ui is not None else "TLabel").pack(side="left")
+            ttk.Label(row, text=interp.display if interp else "unavailable",
+                      style="Strong.TLabel" if ui is not None else "TLabel").pack(side="left")
+            r += 1
+
+    def refresh(rescan: bool = False) -> None:
+        if state["probing"]:
+            return
+        state["probing"] = True
+        footer_var.set("Probing interpreters ..." + (" (a cold Sage start can take a minute)" if rescan else ""))
+        try:
+            rescan_btn.state(["disabled"])
+        except Exception:  # noqa: BLE001
+            pass
+
+        def work() -> None:
+            try:
+                found = interpreters(rescan)
+                gui_i, notes = choose_interp(True, prefer)
+                head_i, _ = choose_interp(False, prefer)
+                events.put(("probed", (found, gui_i, head_i, notes)))
+            except Exception as exc:  # noqa: BLE001
+                events.put(("probe-failed", exc))
+        threading.Thread(target=work, daemon=True).start()
+
+    def probed(found, gui_i, head_i, notes) -> None:
+        state["probing"] = False
+        try:
+            rescan_btn.state(["!disabled"])
+        except Exception:  # noqa: BLE001
+            pass
+        bits = []
+        for interp in found:
+            caps = [c for c in ("tkagg", "sage", "snappy", "skimage") if interp.has(c)]
+            bits.append("{} [{}]".format(interp.display, ", ".join(caps) or "none"))
+        footer_var.set(" | ".join(bits) if bits else "no interpreters found")
+        show_interpreters(found, gui_i, head_i, notes)
+        say("GUI tools -> {}".format(gui_i.display if gui_i else "unavailable"))
+        say("headless   -> {}".format(head_i.display if head_i else "unavailable"))
+        for note in notes:
+            say(note)
+
+    # --- starting tools ----------------------------------------------------------------
     def run_tool(tool: Tool) -> None:
         try:
             extra = shlex.split(args_var.get().strip())
         except ValueError as exc:
             say("error: could not parse arguments: {}".format(exc))
             return
-        cmd, notes = build_command(tool, extra, prefer)
-        for note in notes:
-            say(note)
-        if cmd is None:
+        footer_var.set("Starting {} ...".format(tool.key))
+
+        def work() -> None:
+            # build_command may probe an interpreter (cold: up to minutes), so off the Tk thread
+            cmd, notes = build_command(tool, extra, prefer)
+            for note in notes:
+                events.put(("say", note))
+            if cmd is None:
+                events.put(("footer", "Could not start {}.".format(tool.key)))
+                return
+            events.put(("say", "$ " + " ".join(shlex.quote(c) for c in cmd)))
+            try:
+                LOG_DIR.mkdir(parents=True, exist_ok=True)
+                log_path = LOG_DIR / "{}-{}-{}.log".format(time.strftime("%Y%m%d-%H%M%S"), tool.key, os.getpid())
+                fh = open(log_path, "wb")
+            except OSError as exc:
+                fh, log_path = None, None
+                events.put(("say", "warning: no log file ({}); the tool's output goes to this "
+                                   "launcher's terminal".format(exc)))
+            env = dict(os.environ, PYTHONUNBUFFERED="1")
+            try:
+                proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), env=env,
+                                        stdout=fh if fh else None,
+                                        stderr=subprocess.STDOUT if fh else None)
+            except OSError as exc:
+                events.put(("say", "error: could not start {}: {}".format(tool.key, exc)))
+                events.put(("footer", "Could not start {}.".format(tool.key)))
+                if fh:
+                    fh.close()
+                return
+            finally:
+                if fh:
+                    fh.close()          # the child holds its own descriptor
+            events.put(("started", (tool, log_path)))
+            if log_path is None:
+                proc.wait()
+                events.put(("ended", (tool, proc.returncode)))
+                return
+            # follow the log file while the tool runs (a file, not a pipe: the tool keeps
+            # running, and writing, after this launcher closes)
+            echo = sys.stdout.isatty() if hasattr(sys.stdout, "isatty") else False
+            with open(log_path, "rb") as follow:
+                while True:
+                    chunk = follow.read()
+                    if chunk:
+                        text = chunk.decode("utf-8", "replace")
+                        events.put(("output", text))
+                        if echo:
+                            try:
+                                sys.stdout.write(text)
+                                sys.stdout.flush()
+                            except Exception:  # noqa: BLE001
+                                echo = False
+                    elif proc.poll() is not None:
+                        rest = follow.read()
+                        if rest:
+                            events.put(("output", rest.decode("utf-8", "replace")))
+                        break
+                    else:
+                        time.sleep(0.2)
+            events.put(("ended", (tool, proc.returncode)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_tool_help(tool: Tool) -> None:
+        cache: Dict[str, str] = state["help"]  # type: ignore[assignment]
+        if tool.key in cache:
+            show_text("tool:" + tool.key, "{} --help".format(tool.key), cache[tool.key])
             return
-        say("$ " + " ".join(shlex.quote(c) for c in cmd))
+        say("(reading {} --help ...)".format(tool.key))
+
+        def work() -> None:
+            cmd, notes = build_command(tool, ["--help"], prefer)
+            if cmd is None:
+                events.put(("help", (tool, "\n".join(notes) or "no interpreter for this tool")))
+                return
+            try:
+                out = subprocess.run(cmd, cwd=str(PROJECT_DIR), capture_output=True, text=True,
+                                     timeout=PROBE_TIMEOUT)
+                text = (out.stdout or "") + (out.stderr or "")
+            except (OSError, subprocess.SubprocessError) as exc:
+                text = "could not run {} --help: {}".format(tool.key, exc)
+            head = "{}  ({})\n{}\n\n".format(tool.key, tool.desc,
+                                             found_scripts[tool.key].name if found_scripts[tool.key] else "")
+            events.put(("help", (tool, head + text.strip() + "\n")))
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- the Tk thread handles every event ---------------------------------------------
+    def poll() -> None:
         try:
-            subprocess.Popen(cmd, cwd=str(PROJECT_DIR))
-            say("started {} (this launcher stays open)".format(tool.key))
-        except OSError as exc:
-            say("error: could not start {}: {}".format(tool.key, exc))
+            while True:
+                kind, payload = events.get_nowait()
+                if kind == "probed":
+                    probed(*payload)  # type: ignore[misc]
+                elif kind == "probe-failed":
+                    state["probing"] = False
+                    footer_var.set("Could not probe the interpreters: {}".format(payload))
+                    say("error: could not probe the interpreters: {}".format(payload))
+                elif kind == "say":
+                    say(str(payload))
+                elif kind == "footer":
+                    footer_var.set(str(payload))
+                elif kind == "output":
+                    text = "".join("  " + line for line in str(payload).splitlines(True))
+                    if ui is not None:
+                        ui.log_append(log, text)
+                    else:
+                        say(text)
+                elif kind == "started":
+                    tool, log_path = payload  # type: ignore[misc]
+                    state["running"] = int(state["running"]) + 1
+                    say("started {} (this launcher stays open){}".format(
+                        tool.key, "; its output: {}".format(log_path) if log_path else ""))
+                    footer_var.set("Started {}.".format(tool.key))
+                elif kind == "ended":
+                    tool, rc = payload  # type: ignore[misc]
+                    state["running"] = max(0, int(state["running"]) - 1)
+                    if rc == 0:
+                        say("[ok] {} finished".format(tool.key))
+                    else:
+                        say("[error] {} exited with code {}".format(tool.key, rc))
+                elif kind == "help":
+                    tool, text = payload  # type: ignore[misc]
+                    state["help"][tool.key] = text  # type: ignore[index]
+                    show_text("tool:" + tool.key, "{} --help".format(tool.key), text)
+        except queue.Empty:
+            pass
+        root.after(100, poll)
 
-    for row, tool in enumerate(TOOLS):
-        script = resolve_script(tool)
-        shown = script.name if script is not None else "(not found)"
-        btn = ttk.Button(table, text=tool.key, width=16,
-                         command=lambda t=tool: run_tool(t))
-        btn.grid(row=row, column=0, sticky="w", pady=3)
-        if script is None:
-            btn.state(["disabled"])
-        cell = ttk.Frame(table)
-        cell.grid(row=row, column=1, sticky="we", padx=(10, 0))
-        ttk.Label(cell, text=tool.desc).pack(anchor="w")
-        ttk.Label(cell, text=shown, foreground="#777").pack(anchor="w")
-
-    ttk.Separator(outer).pack(fill="x", pady=10)
-    log.pack(fill="both", expand=True)
-
-    status = ttk.Frame(outer)
-    status.pack(fill="x", pady=(8, 0))
-    status_var = tk.StringVar(value="probing interpreters...")
-    ttk.Label(status, textvariable=status_var, foreground="#555").pack(side="left")
-
-    def refresh(rescan: bool = False) -> None:
-        status_var.set("probing interpreters...")
-        root.update_idletasks()
-        found = interpreters(rescan)
-        bits = []
-        for interp in found:
-            caps = [c for c in ("tkagg", "sage", "snappy", "skimage") if interp.has(c)]
-            bits.append("{} [{}]".format(interp.display, ", ".join(caps) or "none"))
-        status_var.set(" | ".join(bits) if bits else "no interpreters found")
-        gui_i, notes = choose_interp(True, prefer)
-        head_i, _ = choose_interp(False, prefer)
-        say("GUI tools -> {}".format(gui_i.display if gui_i else "unavailable"))
-        say("headless   -> {}".format(head_i.display if head_i else "unavailable"))
-        for note in notes:
-            say(note)
-
-    ttk.Button(status, text="Re-scan",
-               command=lambda: refresh(True)).pack(side="right")
-
+    _prune_logs()
     root.after(50, refresh)
+    root.after(100, poll)
     root.mainloop()
     return 0
 

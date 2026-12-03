@@ -3,6 +3,14 @@
 """
 score_diagramV2_6.py  --  Comprehensive diagram explorer for a single link.
 
+Still V2.6 (2026-12-02: the shared look)
+----------------------------------------
+* The window wears the toolkit's shared look, dtlink_ui.py (the DT Link Toolkit's port of the AZBMOST design, at the user's request: "Based on our recent UI improvement of the AZBMOST package as a reference, pls also improve this current project's DT_Link tools package"): a header, cards (Diagram, Search, Output files, Raw-grouping figure, Check DT codes), round
+  "?" buttons whose texts open in a help window (they were message boxes), a coloured log and a footer with Run.
+  Every field, value and command is unchanged.  Two fixes: a GUI run now shows the pipeline's stderr in the log too
+  (its [warn] and [complexity] lines reached only the terminal, or nowhere when the window came from the launcher),
+  and the start tip names 'Calls', as the field is labelled (it said 'Rounds').
+
 Still V2.6 (2026-11-01: the census's harvest)
 ---------------------------------------------
 * By default the command line and the GUI harvest a link the way the screening note's census harvested
@@ -6257,6 +6265,16 @@ def verify_raw_grouping(drawn_faces, log=print):
 DEFAULT_DT = "DT: [(-8,-12,16),(-24,-22,-28,-26),(-10,-14,-2),(-20,-6,-18,-4)]"
 
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def launch_gui(defaults=None):
     """Tkinter front-end: fill in the parameters and press Run.  Launched when the
     script is started with no arguments or with --gui.  Falls back to a CLI run if
@@ -6280,8 +6298,34 @@ def launch_gui(defaults=None):
         return str(fallback if val is None else val)
 
     root.title("DT Diagram Scorer  —  score_diagramV2_6")
-    frm = tk.Frame(root, padx=10, pady=8)
-    frm.pack(fill="x")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): header, cards, footer
+    from tkinter import ttk
+    ui = _dtlink_ui()
+    ui.tool_window(root, "Diagram scorer", tool="score", version="V2.6")
+    ui.fit_geometry(root, 1240, 960)
+    status_var = tk.StringVar(value="Set parameters and press Run.")
+    footer = ui.Footer(root, textvariable=status_var)
+    footer.pack(side="bottom", fill="x")
+    ui.hairline(root).pack(side="bottom", fill="x")
+    footer.add_button("Quit", root.destroy)
+    run_btn = footer.add_button("Run", primary=True, width=10)
+    body = ttk.Frame(root, padding=(20, 14, 20, 16))
+    body.pack(side="top", fill="both", expand=True)
+    body.columnconfigure(0, weight=1, uniform="half")
+    body.columnconfigure(1, weight=1, uniform="half")
+    body.rowconfigure(4, weight=1)
+    diagram_card = ui.Card(body, "Diagram")
+    diagram_card.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+    diagram_card.columnconfigure(1, weight=1)
+    search_card = ui.Card(body, "Search")
+    search_card.grid(row=1, column=0, rowspan=2, sticky="nsew", padx=(0, 8), pady=(0, 12))
+    files_card = ui.Card(body, "Output files", subtitle="blank = skip")
+    files_card.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(0, 12))
+    files_card.columnconfigure(1, weight=1)
+    raw_card = ui.Card(body, "Raw-grouping figure")
+    raw_card.grid(row=2, column=1, sticky="nsew", padx=(8, 0), pady=(0, 12))
+    raw_card.columnconfigure(1, weight=1)
+    frm = diagram_card            # (the old single form frame; the rows below now go into the cards)
 
     # GUI default for "Reset to root" is 20 (respects a non-zero value passed via --reset-every).
     reset_default = getattr(defaults, "reset_every", 0) or 20
@@ -6440,123 +6484,132 @@ def launch_gui(defaults=None):
     }
 
     def _help_badge(parent, key):
-        title, body = HELP[key]
-        lbl = tk.Label(parent, text=" ? ", fg="#08306b", bg="#add8e6",
-                       font=("TkDefaultFont", 9, "bold"), cursor="hand2",
-                       relief="raised", bd=1)
-        lbl.bind("<Button-1>", lambda e, t=title, b=body: messagebox.showinfo(t, b))
-        return lbl
+        # the round "?" (it was a light-blue label); its text opens in a help window
+        title, text = HELP[key]
+        return ui.HelpButton(parent, command=lambda t=title, b=text, k=key: ui.show_help(root, t, b, key=k))
 
     vars_ = {}
     widgets = {}          # key -> {"entry": Entry, "browse": Button|None}
 
-    def _full_row(key, label, val, browse=False):
+    card_rows = {}            # card -> next free grid row
+
+    def _next_row(card):
+        r = card_rows.get(card, 0)
+        card_rows[card] = r + 1
+        return r
+
+    def _full_row(key, label, val, browse=False, card=None):
+        card = card or frm
+        r = _next_row(card)
         v = tk.StringVar(value=str(val))
         vars_[key] = v
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=2)
-        tk.Label(row, text=label, width=26, anchor="w").pack(side="left")
-        ent = tk.Entry(row, textvariable=v)
-        ent.pack(side="left", fill="x", expand=True, padx=4)
-        _help_badge(row, key).pack(side="left", padx=(2, 4))
+        lab_w = ui.field_label(card, label)
+        lab_w.grid(row=r, column=0, sticky="w", pady=3, padx=(0, 10))
+        ent = ttk.Entry(card, textvariable=v)
+        ent.grid(row=r, column=1, sticky="ew", pady=3)
+        _help_badge(card, key).grid(row=r, column=2, padx=(8, 0), pady=3)
         btn = None
         if browse and key in _save_dialog:
             ft = _save_dialog[key]
-            btn = tk.Button(row, text="Browse…",
-                            command=_make_browser(v, ft, ft[0][1].lstrip("*"),
-                                                  confirm=(key != "checkpoint")))
-            btn.pack(side="left")
-        widgets[key] = {"entry": ent, "browse": btn, "label": None}
+            btn = ttk.Button(card, text="Browse…",
+                             command=_make_browser(v, ft, ft[0][1].lstrip("*"),
+                                                   confirm=(key != "checkpoint")))
+            btn.grid(row=r, column=3, padx=(8, 0), pady=3)
+        widgets[key] = {"entry": ent, "browse": btn, "label": lab_w}
         return v
 
-    def _num_pair(spec_a, spec_b):
+    def _num_pair(spec_a, spec_b, card=None):
         # two single-number fields sharing one row (narrow entries)
-        row = tk.Frame(frm)
-        row.pack(fill="x", pady=2)
-        for spec in (spec_a, spec_b):
+        card = card or search_card
+        r = _next_row(card)
+        for c, spec in enumerate((spec_a, spec_b)):
             if spec is None:
                 continue
             key, label, val = spec
             v = tk.StringVar(value=str(val))
             vars_[key] = v
-            lab_w = tk.Label(row, text=label, width=16, anchor="w")
-            lab_w.pack(side="left")
-            ent = tk.Entry(row, textvariable=v, width=11)
-            ent.pack(side="left", padx=(0, 2))
-            _help_badge(row, key).pack(side="left", padx=(2, 18))
+            lab_w = ui.field_label(card, label)
+            lab_w.grid(row=r, column=3 * c, sticky="w", pady=3, padx=(0 if c == 0 else 22, 8))
+            ent = ttk.Entry(card, textvariable=v, width=11)
+            ent.grid(row=r, column=3 * c + 1, sticky="w", pady=3)
+            _help_badge(card, key).grid(row=r, column=3 * c + 2, padx=(6, 0), pady=3)
             widgets[key] = {"entry": ent, "browse": None, "label": lab_w}
 
     _full_row("dt", "DT code", dv("dt", DEFAULT_DT))
 
     # --- generator: harvesting (default) or the legacy one-per-call chain ---
     gen_var = tk.StringVar(value="chain" if getattr(defaults, "legacy_chain", False) else "harvest")
-    gen_row = tk.Frame(frm)
-    gen_row.pack(fill="x", pady=(6, 0))
-    tk.Label(gen_row, text="Generator", width=26, anchor="w").pack(side="left")
-    tk.Radiobutton(gen_row, text="Harvesting (recommended)", variable=gen_var,
-                   value="harvest").pack(side="left")
-    tk.Radiobutton(gen_row, text="Legacy chain", variable=gen_var,
-                   value="chain").pack(side="left", padx=(8, 0))
-    _help_badge(gen_row, "generator").pack(side="left", padx=6)
+    gen_row = ttk.Frame(search_card)
+    gen_row.grid(row=_next_row(search_card), column=0, columnspan=6, sticky="w", pady=(0, 6))
+    ui.field_label(gen_row, "Generator").pack(side="left", padx=(0, 10))
+    ttk.Radiobutton(gen_row, text="Harvesting (recommended)", variable=gen_var,
+                    value="harvest").pack(side="left")
+    ttk.Radiobutton(gen_row, text="Legacy chain", variable=gen_var,
+                    value="chain").pack(side="left", padx=(12, 0))
+    _help_badge(gen_row, "generator").pack(side="left", padx=8)
 
     _num_pair(("rounds", "Calls", dv("rounds", HARVEST_CALLS)),
               ("backtrack_rounds", "Backtrack rounds", dv("backtrack_rounds", 200)))
     # 2026-11-01: the census's stopping rule (harvesting only; greyed for the legacy chain)
     until_var = tk.BooleanVar(value=getattr(defaults, "until_converged", None) is not False)
-    conv_row = tk.Frame(frm)
-    conv_row.pack(fill="x", pady=2)
-    until_chk = tk.Checkbutton(conv_row, text="Until converged", variable=until_var, width=13, anchor="w")
+    conv_r = _next_row(search_card)
+    conv_row = ttk.Frame(search_card)
+    conv_row.grid(row=conv_r, column=0, columnspan=3, sticky="w", pady=3)
+    until_chk = ttk.Checkbutton(conv_row, text="Until converged", variable=until_var)
     until_chk.pack(side="left")
-    _help_badge(conv_row, "until_converged").pack(side="left", padx=(2, 18))
+    _help_badge(conv_row, "until_converged").pack(side="left", padx=(6, 0))
     vars_["max_calls"] = tk.StringVar(value=dv("max_calls", HARVEST_MAX_CALLS))
-    max_calls_lab = tk.Label(conv_row, text="Max calls", width=16, anchor="w")
-    max_calls_lab.pack(side="left")
-    max_calls_ent = tk.Entry(conv_row, textvariable=vars_["max_calls"], width=11)
-    max_calls_ent.pack(side="left", padx=(0, 2))
-    _help_badge(conv_row, "max_calls").pack(side="left", padx=(2, 18))
+    max_calls_lab = ui.field_label(search_card, "Max calls")
+    max_calls_lab.grid(row=conv_r, column=3, sticky="w", pady=3, padx=(22, 8))
+    max_calls_ent = ttk.Entry(search_card, textvariable=vars_["max_calls"], width=11)
+    max_calls_ent.grid(row=conv_r, column=4, sticky="w", pady=3)
+    _help_badge(search_card, "max_calls").grid(row=conv_r, column=5, padx=(6, 0), pady=3)
     widgets["max_calls"] = {"entry": max_calls_ent, "browse": None, "label": max_calls_lab}
     _num_pair(("backtrack_steps", "Backtrack steps", dv("backtrack_steps", 30)),
               ("reset_every", "Reset every N", reset_default))
     _num_pair(("seed", "Seed", dv("seed", 20260708)),
               ("verify", "Verify 0/-1/N", dv("verify", 10)))
-    _num_pair(("max_draw", "Max drawn", dv("max_draw", 60)),
-              ("raw_max_per_class", "Raw per group", dv("raw_max_per_class", 20)))
-    _full_row("checkpoint", "Checkpoint file", dv("checkpoint", "chainV2.jsonl"), browse=True)
-    _full_row("xlsx", "Excel out (blank=skip)",
-              getattr(defaults, "xlsx", "") or "diagram_scores.xlsx", browse=True)
-    _full_row("svg", "Ranked SVG (blank=skip)",
-              getattr(defaults, "svg", "") or "diagram_scores.svg", browse=True)
+    _num_pair(("max_draw", "Max drawn", dv("max_draw", 60)), None)
+    _full_row("checkpoint", "Checkpoint file", dv("checkpoint", "chainV2.jsonl"), browse=True, card=files_card)
+    _full_row("xlsx", "Excel out",
+              getattr(defaults, "xlsx", "") or "diagram_scores.xlsx", browse=True, card=files_card)
+    _full_row("svg", "Ranked SVG",
+              getattr(defaults, "svg", "") or "diagram_scores.svg", browse=True, card=files_card)
+    _full_row("json", "JSON out", getattr(defaults, "json", "") or "", browse=True, card=files_card)
 
     # --- raw-grouping figure: a checkbox gates its path + options (dynamic greying) ---
     write_raw_var = tk.BooleanVar(value=bool((getattr(defaults, "raw_svg", "") or "").strip()))
-    raw_chk_row = tk.Frame(frm)
-    raw_chk_row.pack(fill="x", pady=(6, 0))
-    tk.Checkbutton(raw_chk_row, text="Write raw-grouping figure",
-                   variable=write_raw_var).pack(side="left")
+    raw_chk_row = ttk.Frame(raw_card)
+    raw_chk_row.grid(row=_next_row(raw_card), column=0, columnspan=4, sticky="w", pady=(0, 4))
+    ttk.Checkbutton(raw_chk_row, text="Write raw-grouping figure",
+                    variable=write_raw_var).pack(side="left")
     _help_badge(raw_chk_row, "write_raw").pack(side="left", padx=6)
     _full_row("raw_svg", "Raw grouping SVG",
-              getattr(defaults, "raw_svg", "") or "", browse=True)
-    _full_row("json", "JSON out (blank=skip)", getattr(defaults, "json", "") or "", browse=True)
+              getattr(defaults, "raw_svg", "") or "", browse=True, card=raw_card)
+    raw_num_r = _next_row(raw_card)
+    raw_num = ttk.Frame(raw_card)
+    raw_num.grid(row=raw_num_r, column=0, columnspan=4, sticky="w", pady=3)
+    vars_["raw_max_per_class"] = tk.StringVar(value=dv("raw_max_per_class", 20))
+    raw_per_lab = ui.field_label(raw_num, "Raw per group")
+    raw_per_lab.pack(side="left", padx=(0, 8))
+    raw_per_ent = ttk.Entry(raw_num, textvariable=vars_["raw_max_per_class"], width=11)
+    raw_per_ent.pack(side="left")
+    _help_badge(raw_num, "raw_max_per_class").pack(side="left", padx=(6, 0))
+    widgets["raw_max_per_class"] = {"entry": raw_per_ent, "browse": None, "label": raw_per_lab}
+    raw_raster_var = tk.BooleanVar(value=bool(getattr(defaults, "raw_raster", False)))
+    raw_raster_chk = ttk.Checkbutton(
+        raw_card, text="rasterize raw-grouping diagrams (faster/smaller; default = vector)",
+        variable=raw_raster_var)
+    raw_raster_chk.grid(row=_next_row(raw_card), column=0, columnspan=4, sticky="w", pady=(2, 0))
 
     # --- Check DT codes: membership test (explanation now lives in its "?" badge) ---
-    chk_hdr = tk.Frame(frm)
-    chk_hdr.pack(fill="x", pady=(10, 0))
-    tk.Label(chk_hdr, text="Check DT codes (optional, one DT per line)",
-             anchor="w", font=("TkDefaultFont", 10, "bold")).pack(side="left")
-    _help_badge(chk_hdr, "check").pack(side="left", padx=6)
-    check_text = tk.Text(frm, width=64, height=4)
-    check_text.pack(fill="x", pady=2)
-
-    btns = tk.Frame(root, padx=10, pady=4)
-    btns.pack(fill="x")
-    run_btn = tk.Button(btns, text="Run")
-    run_btn.pack(side="left")
-    raw_raster_var = tk.BooleanVar(value=bool(getattr(defaults, "raw_raster", False)))
-    raw_raster_chk = tk.Checkbutton(
-        btns, text="rasterize raw-grouping diagrams (faster/smaller; default = vector)",
-        variable=raw_raster_var)
-    raw_raster_chk.pack(side="left", padx=14)
-    tk.Button(btns, text="Quit", command=root.destroy).pack(side="right")
+    check_card = ui.Card(body, "Check DT codes", help_command=lambda: ui.show_help(root, HELP["check"][0],
+                                                                                 HELP["check"][1], key="check"),
+                         subtitle="optional, one DT per line")
+    check_card.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+    check_card.columnconfigure(0, weight=1)
+    check_text = tk.Text(check_card, width=64, height=3, font="AzbMono")
+    check_text.grid(row=0, column=0, sticky="ew")
 
     # dynamic greying: the raw-grouping path + options are active only when the box is ticked
     def _sync_raw_state(*_):
@@ -6567,6 +6620,8 @@ def launch_gui(defaults=None):
                 w["entry"].config(state=state)
             if w.get("browse") is not None:
                 w["browse"].config(state=state)
+            if w.get("label") is not None:
+                ui.set_label_enabled(w["label"], write_raw_var.get())
         raw_raster_chk.config(state=state)
         if write_raw_var.get() and not vars_["raw_svg"].get().strip():
             vars_["raw_svg"].set("diagram_scores_grouping.svg")   # sensible default when enabled
@@ -6582,7 +6637,7 @@ def launch_gui(defaults=None):
         if w.get("entry") is not None:
             w["entry"].config(state="normal" if legacy else "disabled")
         if w.get("label") is not None:
-            w["label"].config(fg="black" if legacy else "#999999")
+            ui.set_label_enabled(w["label"], legacy)
         lw = widgets.get("rounds", {}).get("label")
         if lw is not None:
             lw.config(text="Rounds" if legacy else "Calls")
@@ -6592,14 +6647,16 @@ def launch_gui(defaults=None):
         until_chk.config(state="disabled" if legacy else "normal")
         live = (not legacy) and until_var.get()
         max_calls_ent.config(state="normal" if live else "disabled")
-        max_calls_lab.config(fg="black" if live else "#999999")
+        ui.set_label_enabled(max_calls_lab, live)
 
     gen_var.trace_add("write", _sync_generator_state)
     until_var.trace_add("write", _sync_generator_state)
     _sync_generator_state()
 
-    log = scrolledtext.ScrolledText(root, width=104, height=20, font=("Menlo", 9))
-    log.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+    log_view = ui.LogView(body, height=14)
+    log_view.grid(row=4, column=0, columnspan=2, sticky="nsew")
+    log = log_view.text
+    log.configure(width=104)
 
     q = _queue.Queue()
     _done = object()          # sentinel: worker finished, re-enable the Run button
@@ -6618,9 +6675,9 @@ def launch_gui(defaults=None):
                 item = q.get_nowait()
                 if item is _done:
                     run_btn.config(state="normal")     # re-enable for the next run
+                    status_var.set("Done.")
                 else:
-                    log.insert("end", item)
-                    log.see("end")
+                    ui.log_append(log, item)
         except _queue.Empty:
             pass
         root.after(120, _poll)
@@ -6656,6 +6713,7 @@ def launch_gui(defaults=None):
             q.put("Invalid parameter: %s\n" % exc)
             return
         run_btn.config(state="disabled")
+        status_var.set("Running ... (long runs stream progress into the log)")
         q.put("\n===== run started =====\n")
         # Import SnapPy now, in the MAIN thread: on first import cypari/cysignals installs
         # signal handlers, which is only allowed in the main thread.  The pipeline runs in a
@@ -6666,8 +6724,11 @@ def launch_gui(defaults=None):
             q.put("(SnapPy not available: %s)\n" % exc)
 
         def _worker():
-            old = sys.stdout
+            # 2026-12-02: stderr too -- the pipeline's [warn] and [complexity] lines go there, and a
+            # GUI run used to lose them (they reached the terminal, or nowhere from the launcher)
+            old, old_err = sys.stdout, sys.stderr
             sys.stdout = _QWriter()
+            sys.stderr = sys.stdout
             try:
                 run_pipeline(a)
                 print("\n===== done =====\n")
@@ -6681,14 +6742,14 @@ def launch_gui(defaults=None):
                 import traceback
                 print("ERROR:\n" + traceback.format_exc())
             finally:
-                sys.stdout = old
+                sys.stdout, sys.stderr = old, old_err
                 q.put(_done)                           # signal main thread to re-enable
 
         threading.Thread(target=_worker, daemon=True).start()
 
     run_btn.config(command=_run)
     q.put("Set parameters and press Run. Long runs stream progress here.\n"
-          "Tip: a checkpoint file lets you stop and resume; large 'Rounds' can take minutes.\n")
+          "Tip: a checkpoint file lets you stop and resume; many 'Calls' can take minutes.\n")
     root.after(120, _poll)
     root.mainloop()
 

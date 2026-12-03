@@ -4,6 +4,53 @@ DT Link Toolkit Development Log
 This file records version-specific development notes and implementation history.
 For installation and everyday usage, see README.md.
 
+The windows' shared look, from AZBMOST (2026-12-02)
+---------------------------------------------------
+* At the user's request ("Based on our recent UI improvement of the AZBMOST
+  package as a reference, pls also improve this current project's DT_Link tools
+  package.  Pls fix obvious bugs when you are working."), every window -- the
+  launcher and the eight tools with a window (draw, strand-passage, score,
+  puncture, canonical, crossings, convert, figure) -- wears one look:
+  `dtlink_ui.py`, a port of AZBMOST's `azbmost_ui.py` (UI 1.3.0, the 2026-11-19
+  redesign of the AZBMOST launcher, BNP_NA, RE_Helix and Curve_It, with its
+  2026-12-02 check marks): a ttk theme on clam, the DiLiuLab colours, a header
+  with the tool's icon, cards, round `?` buttons, a help window, a coloured log
+  and a footer with the run buttons.  The widget code is AZBMOST's; the identity
+  (the toolkit and its eleven tools), the icons (`dtlink_icons.py`: AZBMOST's
+  painters with the toolkit's own art -- the Borromean rings for the app, a
+  trefoil for draw, a grid diagram for grid, a clasp for bing, ...) and a few
+  helpers (`show_help`, `log_append`, `fit_geometry`, `field_label`,
+  `set_label_enabled`) are the toolkit's.  The rule AZBMOST followed: change only
+  the look, keep every function.  A widget inventory of each window before and
+  after (class, text, variable and value of every control) lost no control in
+  any window; the drawing window's saved XYZ and session are byte-identical to
+  the old window's; a driver pressed every window's own buttons (convert,
+  compute, run, extract, save, a strand passage, a launcher tool) and checked
+  what came out.  No version bumps; each tool's changelog has a 2026-12-02
+  entry.  The tools import `dtlink_ui` only inside their window code, so the
+  command lines never need it.
+* The launcher, besides its new look (a two-column tool list with icons and
+  purposes, an Arguments card, an Interpreters card): the interpreters are
+  probed in a worker thread (a cold Sage start froze the window for up to
+  minutes, on every Re-scan too), a click builds its command off the Tk thread
+  for the same reason, the `?` beside a tool shows its `--help`, and what a
+  started tool prints is followed into the log and kept in
+  `~/.cache/dt_link_toolkit/logs/` (the newest 40).  Before, it went to the
+  terminal the launcher came from, or nowhere when it was opened from the Dock,
+  so `grid`, `bing` and `find` -- tools with no window -- showed nothing at all.
+  A file, not a pipe, so a tool keeps running and writing after the launcher
+  closes.  The module docstring now lists `grid`.
+* Fixes found on the way: the code converter's Quit and close box left a
+  running conversion's subprocess going unseen (a SnapPy table scan for
+  minutes) -- they stop it now; the scorer's window showed only the pipeline's
+  stdout, so its `[warn]` and `[complexity]` lines (stderr) were lost -- the log
+  shows both, and its start tip says 'Calls' as the field is labelled ('Rounds');
+  the strand-passage window's hint bar was hidden at the default size, and the
+  taller header would have hidden the plot's toolbar too -- both are packed ahead
+  of the drawing now; its `?` help dropped the help's title -- the help window
+  shows it.  README's clone address is the repository's current one
+  (DiLiuLab/DT_Link_Toolkit).
+
 xyz and grid audits: the isometry must take meridians to meridians (2026-11-02)
 -------------------------------------------------------------------------------
 * Found while verifying V5.10 (the entry below): the audit that follows every

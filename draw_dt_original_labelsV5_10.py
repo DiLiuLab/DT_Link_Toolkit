@@ -9,6 +9,16 @@ Draw a smooth planar oriented link diagram from a signed Dowker-Thistlethwaite
 
 V5.10 changes
 -------------
+* (2026-12-02, no version bump) The window wears the toolkit's shared look,
+  dtlink_ui.py (the DT Link Toolkit's port of the AZBMOST design, at the
+  user's request): its theme, a header with the tool's icon, round "?"
+  buttons (light-blue tk.Buttons before, which macOS drew grey anyway), each
+  parameter's help in the shared help window (opened afresh each time, as
+  its text can carry a measurement of the current diagram), a log showing
+  [ok] / [warn] / [error] lines in colour, and a window sized to the screen.
+  Every control, variable, label, dialog title and command is unchanged (a
+  widget inventory before and after: 0 controls lost); a saved XYZ and
+  session are byte-identical to the old window's.
 * 3-D: a FOLDED Kamada sphere layout is re-run from the 2-D drawing
   (2026-11-02, at the user's request).  The rank-1 diagram of L7a4,
   'DT: [(-14, -10, -2), (-12, -4, -8, -6)]', came out of the default
@@ -17515,6 +17525,16 @@ def build_arg_parser():
 
 
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def run_gui(initial_args):
     try:
         import tkinter as tk
@@ -17533,13 +17553,19 @@ def run_gui(initial_args):
 
     apply_tk_window_icon(root, tk)
     root.title("draw_dt_original_labelsV5_10")
-    root.geometry("1320x860")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): the theme
+    # and a header; the window keeps its own icon and every control below
+    ui = _dtlink_ui()
+    _header = ui.tool_window(root, "Draw", tool="draw", version=SCRIPT_VERSION, pack=False, icon_png=None)
+    _header.grid(row=0, column=0, sticky="ew")
+    ui.hairline(root).grid(row=1, column=0, sticky="ew")
+    ui.fit_geometry(root, 1340, 920)
     root.minsize(1050, 680)
 
-    main = ttk.Frame(root, padding=8)
-    main.grid(row=0, column=0, sticky="nsew")
+    main = ttk.Frame(root, padding=(16, 10, 16, 10))
+    main.grid(row=2, column=0, sticky="nsew")
     root.columnconfigure(0, weight=1)
-    root.rowconfigure(0, weight=1)
+    root.rowconfigure(2, weight=1)
     main.columnconfigure(0, weight=3)
     main.columnconfigure(1, weight=2)
     main.rowconfigure(0, weight=1)
@@ -17596,15 +17622,8 @@ def run_gui(initial_args):
                     )
             except Exception:
                 pass
-        # Show help in a resizable popup with a read-only, selectable Text widget
+        # Show help in a resizable popup with a read-only, selectable text box
         # so long entries (e.g. the DT example codes) fit and can be copied.
-        win = tk.Toplevel(root)
-        win.title(title)
-        try:
-            apply_tk_window_icon(win)
-        except Exception:
-            pass
-        win.transient(root)
         # Size the popup to the content; the DT entry gets a wide, tall window.
         lines = message.splitlines() or [""]
         longest = max((len(ln) for ln in lines), default=40)
@@ -17613,22 +17632,10 @@ def run_gui(initial_args):
         if key == "dt":
             width_chars = max(width_chars, 92)
             height_lines = max(height_lines, 26)
-        frame = ttk.Frame(win, padding=8)
-        frame.pack(fill="both", expand=True)
-        frame.rowconfigure(0, weight=1)
-        frame.columnconfigure(0, weight=1)
-        txt = tk.Text(frame, wrap="word", width=width_chars, height=height_lines,
-                      font=("TkFixedFont",))
-        yscroll = ttk.Scrollbar(frame, orient="vertical", command=txt.yview)
-        txt.configure(yscrollcommand=yscroll.set)
-        txt.grid(row=0, column=0, sticky="nsew")
-        yscroll.grid(row=0, column=1, sticky="ns")
-        txt.insert("1.0", message)
-        txt.configure(state="disabled")
-        btns = ttk.Frame(win, padding=(8, 0, 8, 8))
-        btns.pack(fill="x")
-        ttk.Button(btns, text="Close", command=win.destroy).pack(side="right")
-        win.bind("<Escape>", lambda _e: win.destroy())
+        # one window per parameter, opened afresh each time (its text can carry a
+        # measurement of the current diagram)
+        win = ui.show_help(root, title, message, key="draw:" + key, width=width_chars,
+                           height=height_lines, window_title=title, replace=True)
         try:
             win.update_idletasks()
             win.minsize(win.winfo_reqwidth(), win.winfo_reqheight())
@@ -17636,15 +17643,9 @@ def run_gui(initial_args):
             pass
 
     def _mk_help_button(parent, key):
-        return tk.Button(
-            parent,
-            text="?",
-            width=2,
-            bg="#cfeeff",
-            activebackground="#aee3ff",
-            relief="raised",
-            command=lambda k=key: show_arg_help(k),
-        )
+        # the round "?" of the shared look (it was a light-blue button, which macOS
+        # drew grey anyway)
+        return ui.HelpButton(parent, command=lambda k=key: show_arg_help(k))
 
     output_var = tk.StringVar(value=initial_args.output or "link_diagram.svg")
     xyz_var = tk.StringVar(value=initial_args.xyz_output or "link_sphere.xyz")
@@ -17693,8 +17694,11 @@ def run_gui(initial_args):
 
     # Only the DT code is entered here; the Save buttons prompt for the output
     # directory and filename, so the output-image / sphere-XYZ path fields are gone.
-    ttk.Label(io_frame, text="Signed DT code").grid(row=0, column=0, sticky="nw", pady=3)
-    dt_text = tk.Text(io_frame, height=2, width=48, wrap="word")
+    ttk.Label(io_frame, text="Signed DT code", style="Field.TLabel").grid(row=0, column=0, sticky="nw", pady=6,
+                                                                         padx=(0, 10))
+    dt_text = tk.Text(io_frame, height=2, width=48, wrap="word", font="AzbMono", relief="flat",
+                      padx=8, pady=6, highlightthickness=1, highlightbackground=ui.C.BORDER_INPUT,
+                      highlightcolor=ui.C.ACCENT)
     dt_text.grid(row=0, column=1, sticky="ew", pady=3)
     dt_text.insert("1.0", initial_args.dt if initial_args.dt else EXAMPLE_DT)
     _mk_help_button(io_frame, "dt").grid(row=0, column=3, sticky="nw", padx=(5, 0), pady=3)
@@ -17702,7 +17706,8 @@ def run_gui(initial_args):
     # The "Live preview" caption now lives inside the preview canvas (as a
     # figure-level text that survives axis clears) to save vertical space, so the
     # dedicated label row above the canvas is gone.
-    preview_frame = ttk.Frame(left, relief="sunken", padding=2)
+    preview_frame = tk.Frame(left, background=ui.C.BG, highlightthickness=1,
+                             highlightbackground=ui.C.BORDER, highlightcolor=ui.C.BORDER)
     preview_frame.grid(row=1, column=0, sticky="nsew", pady=(0, 6))
     preview_frame.columnconfigure(0, weight=1)
     preview_frame.rowconfigure(0, weight=1)
@@ -17737,14 +17742,15 @@ def run_gui(initial_args):
     for j in range(7):
         preview_control_bar.columnconfigure(j, weight=1)
 
-    log_text = tk.Text(left, height=8, state="disabled", wrap="word")
-    log_text.grid(row=4, column=0, sticky="nsew")
+    _log_view = ui.LogView(left, height=8)
+    _log_view.grid(row=4, column=0, sticky="nsew")
+    log_text = _log_view.text
+    log_text.configure(state="disabled")
 
     def set_log(text):
         log_text.configure(state="normal")
         log_text.delete("1.0", "end")
-        log_text.insert("1.0", text)
-        log_text.see("end")
+        ui.log_append(log_text, text)          # [ok] / [warn] / [error] lines in their colours
         log_text.configure(state="disabled")
 
     # ------------------------------------------------------------------
@@ -17769,14 +17775,8 @@ def run_gui(initial_args):
         text="Auto preview update",
         variable=auto_preview_var,
     ).grid(row=0, column=0, sticky="w")
-    tk.Button(
-        right_topbar,
-        text="?",
-        width=2,
-        bg="#cfeeff",
-        activebackground="#aee3ff",
-        command=lambda: show_arg_help("auto_preview"),
-    ).grid(row=0, column=1, sticky="w", padx=(6, 0))
+    ui.HelpButton(right_topbar, command=lambda: show_arg_help("auto_preview")).grid(
+        row=0, column=1, sticky="w", padx=(6, 0))
 
     # The parameters are split into two tabs: 2D diagram settings and 3D XYZ
     # settings, so only the relevant fields are shown at a time.  Each tab is an
@@ -18647,7 +18647,7 @@ def run_gui(initial_args):
     def _set_widget_enabled(widget, kind, enabled):
         try:
             if kind == "label":
-                widget.configure(foreground=("" if enabled else "#9a9a9a"))
+                widget.configure(foreground=("" if enabled else ui.C.DISABLED))
             elif kind == "combo":
                 widget.configure(state=("readonly" if enabled else "disabled"))
             elif kind == "note":
@@ -19318,7 +19318,7 @@ def run_gui(initial_args):
         except Exception:
             pass
         win.geometry("720x760")
-        frame = ttk.Frame(win, padding=4)
+        frame = ttk.Frame(win, padding=(12, 10, 12, 10))
         frame.pack(fill="both", expand=True)
         frame.rowconfigure(1, weight=1)
         frame.columnconfigure(0, weight=1)
@@ -19365,9 +19365,10 @@ def run_gui(initial_args):
             anchor="w",
             justify="left",
             wraplength=690,
-            padx=6,
-            pady=4,
-            relief="groove",
+            padx=10,
+            pady=6,
+            relief="flat",
+            background=ui.C.SUBTLE,
             foreground=_audit_foreground(audit_level),
         )
         audit_info.grid(row=2, column=0, sticky="ew", pady=(4, 2))
@@ -19901,14 +19902,8 @@ def run_gui(initial_args):
     ttk.Button(preview_control_bar, text="Rotate +15", command=lambda: _rotate_preview_by(15.0)).grid(
         row=0, column=4, sticky="ew", padx=2
     )
-    tk.Button(
-        preview_control_bar,
-        text="?",
-        width=2,
-        bg="#cfeeff",
-        activebackground="#aee3ff",
-        command=lambda: show_arg_help("preview_zoom"),
-    ).grid(row=0, column=5, sticky="ew", padx=2)
+    ui.HelpButton(preview_control_bar, command=lambda: show_arg_help("preview_zoom")).grid(
+        row=0, column=5, padx=2)
     # Quit lives on this second button row (no extra row just for Quit).
     ttk.Button(preview_control_bar, text="Quit", command=root.destroy).grid(
         row=0, column=6, sticky="ew", padx=2

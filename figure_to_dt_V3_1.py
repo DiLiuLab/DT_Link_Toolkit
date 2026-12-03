@@ -4,6 +4,14 @@ figure_to_dt_V3_1.py  (V3.1) — Extract an extended (link) DT code from a raste
 image of a knot/link diagram.  Handles BOTH inter-component crossings and a
 component that crosses ITSELF.
 
+Still V3.1 (2026-12-02)
+-----------------------
+* The window wears the toolkit's shared look (dtlink_ui.py, the AZBMOST
+  design): a header, cards (Image, Options, DT code), a coloured log and a
+  footer with Extract DT; the options sit in two columns, each with a "?"
+  holding the hint that stood beside it, so the colour-picker canvas keeps
+  its room.  Every field, value and command is unchanged.
+
 New in V3.1 (2026-10-18)
 ------------------------
 * The figure's own chirality is no longer lost.  A bare signed DT code does
@@ -1550,6 +1558,16 @@ def run_extraction(image_path, colors=None, order=None, method="trace",
 # 7. Graphical interface
 # ==========================================================================
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def launch_gui():
     try:
         import tkinter as tk
@@ -1563,18 +1581,29 @@ def launch_gui():
 
     root = tk.Tk()
     root.title("figure_to_dt -- image to DT code")
-    root.geometry("1000x740")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): header, cards, footer
+    ui = _dtlink_ui()
+    ui.tool_window(root, "Figure to DT", tool="figure", version="V3.1")
+    ui.fit_geometry(root, 1180, 900)
     root.minsize(860, 600)
-    root.columnconfigure(0, weight=1)
-    root.rowconfigure(3, weight=1)
+    status_var = tk.StringVar(value="Choose an image and press Extract DT.")
+    footer = ui.Footer(root, textvariable=status_var)
+    footer.pack(side="bottom", fill="x")
+    ui.hairline(root).pack(side="bottom", fill="x")
+    footer.add_button("Quit", root.destroy)
+    run_btn = footer.add_button("Extract DT", primary=True)
+    content = ttk.Frame(root, padding=(20, 14, 20, 14))
+    content.pack(side="top", fill="both", expand=True)
+    content.columnconfigure(0, weight=1)
+    content.rowconfigure(3, weight=1)
 
     pad = dict(padx=6, pady=3)
 
     # --- input image row --------------------------------------------------
-    top = ttk.Frame(root, padding=(8, 8, 8, 0))
-    top.grid(row=0, column=0, sticky="ew")
+    top = ui.Card(content, "Image")
+    top.grid(row=0, column=0, sticky="ew", pady=(0, 10))
     top.columnconfigure(1, weight=1)
-    ttk.Label(top, text="Diagram image:").grid(row=0, column=0, sticky="w", **pad)
+    ui.field_label(top, "Diagram image:").grid(row=0, column=0, sticky="w", **pad)
     image_var = tk.StringVar()
     ttk.Entry(top, textvariable=image_var).grid(row=0, column=1, sticky="ew", **pad)
 
@@ -1597,10 +1626,11 @@ def launch_gui():
     image_var.trace_add("write", on_image_path_changed)
 
     # --- options ----------------------------------------------------------
-    opts = ttk.LabelFrame(root, text="Options", padding=8)
-    opts.grid(row=1, column=0, sticky="ew", padx=8, pady=(6, 0))
-    for c in range(4):
-        opts.columnconfigure(c, weight=1 if c in (1, 3) else 0)
+    opts = ui.Card(content, "Options")
+    opts.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+    # two columns of fields; each field's hint is behind its "?" (it stood beside the field)
+    for c in range(8):
+        opts.columnconfigure(c, weight=1 if c in (1, 5) else 0)
 
     colors_var = tk.StringVar()
     order_var = tk.StringVar()
@@ -1616,11 +1646,14 @@ def launch_gui():
     annotate_path_var = tk.StringVar()
 
     def _row(r, label, widget, hint=None):
-        ttk.Label(opts, text=label).grid(row=r, column=0, sticky="w", **pad)
-        widget.grid(row=r, column=1, sticky="ew", **pad)
+        rr, b = divmod(r, 2)
+        ui.field_label(opts, label).grid(row=rr, column=4 * b, sticky="w", pady=3,
+                                         padx=(0 if b == 0 else 26, 8))
+        widget.grid(row=rr, column=4 * b + 1, sticky="ew", pady=3)
         if hint:
-            ttk.Label(opts, text=hint, foreground="#777").grid(
-                row=r, column=2, columnspan=2, sticky="w", **pad)
+            name = label.rstrip(":")
+            ui.HelpButton(opts, command=lambda n=name, h=hint: ui.show_help(
+                root, n, "%s\n\n%s" % (n, h), key="figure:" + n)).grid(row=rr, column=4 * b + 2, padx=(6, 0))
 
     _row(0, "Colors:", ttk.Entry(opts, textvariable=colors_var),
          "blank = auto-detect; or click strands in the Source tab ->")
@@ -1644,14 +1677,14 @@ def launch_gui():
          "border padding for the fill method")
 
     chk = ttk.Frame(opts)
-    chk.grid(row=9, column=0, columnspan=4, sticky="w", **pad)
+    chk.grid(row=5, column=0, columnspan=8, sticky="w", pady=(6, 3))
     ttk.Checkbutton(chk, text="Validate (components, linking matrix, Brunnian)",
                     variable=validate_var).grid(row=0, column=0, sticky="w", padx=(0, 16))
     ttk.Checkbutton(chk, text="Save annotated figure",
                     variable=annotate_var).grid(row=0, column=1, sticky="w")
     ap_entry = ttk.Entry(opts, textvariable=annotate_path_var)
-    ap_entry.grid(row=10, column=1, sticky="ew", **pad)
-    ttk.Label(opts, text="Annotated out:").grid(row=10, column=0, sticky="w", **pad)
+    ap_entry.grid(row=6, column=1, columnspan=5, sticky="ew", pady=3)
+    ui.field_label(opts, "Annotated out:").grid(row=6, column=0, sticky="w", pady=3, padx=(0, 8))
 
     def browse_annotate():
         p = filedialog.asksaveasfilename(
@@ -1659,18 +1692,14 @@ def launch_gui():
             filetypes=[("PNG", "*.png")])
         if p:
             annotate_path_var.set(p)
-    ttk.Button(opts, text="...", width=3, command=browse_annotate).grid(row=10, column=2, **pad)
+    ttk.Button(opts, text="...", width=3, command=browse_annotate).grid(row=6, column=6, padx=(6, 0), pady=3)
 
-    # --- action bar + DT result ------------------------------------------
-    bar = ttk.Frame(root, padding=(8, 6, 8, 0))
-    bar.grid(row=2, column=0, sticky="ew")
+    # --- DT result (Extract DT and the status line live in the footer) ------
+    bar = ui.Card(content, "DT code")
+    bar.grid(row=2, column=0, sticky="ew", pady=(0, 10))
     bar.columnconfigure(2, weight=1)
-    run_btn = ttk.Button(bar, text="Extract DT")
-    run_btn.grid(row=0, column=0, **pad)
-    status_var = tk.StringVar(value="Choose an image and press Extract DT.")
-    ttk.Label(bar, textvariable=status_var, foreground="#555").grid(row=0, column=1, **pad)
     dt_var = tk.StringVar()
-    dt_entry = ttk.Entry(bar, textvariable=dt_var, state="readonly")
+    dt_entry = ttk.Entry(bar, textvariable=dt_var, state="readonly", style="Stat.TEntry")
     dt_entry.grid(row=1, column=0, columnspan=3, sticky="ew", **pad)
 
     def copy_dt():
@@ -1684,7 +1713,7 @@ def launch_gui():
     # open.  Bit k: crossing with odd label 2k+1; walking the smaller label,
     # 0 = the other strand crosses from right to left.
     dt_flips_var = tk.StringVar()
-    dt_flips_entry = ttk.Entry(bar, textvariable=dt_flips_var, state="readonly")
+    dt_flips_entry = ttk.Entry(bar, textvariable=dt_flips_var, state="readonly", style="Stat.TEntry")
     dt_flips_entry.grid(row=2, column=0, columnspan=3, sticky="ew", **pad)
 
     def copy_dt_flips():
@@ -1697,18 +1726,20 @@ def launch_gui():
                command=copy_dt_flips).grid(row=2, column=3, **pad)
 
     # --- body: log (left) + annotated preview (right) --------------------
-    body = ttk.Frame(root, padding=(8, 6, 8, 8))
+    body = ttk.Frame(content)
     body.grid(row=3, column=0, sticky="nsew")
     body.columnconfigure(0, weight=1)
     body.columnconfigure(1, weight=1)
     body.rowconfigure(0, weight=1)
 
-    log_frame = ttk.LabelFrame(body, text="Log", padding=4)
-    log_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
-    log_frame.columnconfigure(0, weight=1); log_frame.rowconfigure(0, weight=1)
-    log_text = scrolledtext.ScrolledText(log_frame, wrap="word", height=12, width=48)
-    log_text.grid(row=0, column=0, sticky="nsew")
-    log_text.configure(state="disabled")
+    log_frame = ttk.Frame(body)
+    log_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+    log_frame.columnconfigure(0, weight=1); log_frame.rowconfigure(1, weight=1)
+    ttk.Label(log_frame, text="Log", style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 6))
+    log_view = ui.LogView(log_frame, wrap="word", height=12)
+    log_view.grid(row=1, column=0, sticky="nsew")
+    log_text = log_view.text
+    log_text.configure(width=48, state="disabled")
 
     nb = ttk.Notebook(body)
     nb.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
@@ -1731,7 +1762,7 @@ def launch_gui():
     ttk.Checkbutton(pick_bar, text="add shade to last strand",
                     variable=add_shade).pack(side="left", padx=(12, 0))
 
-    pick_canvas = tk.Canvas(pick_frame, background="#f0f0f0",
+    pick_canvas = tk.Canvas(pick_frame, background=ui.C.SUBTLE,
                             highlightthickness=0, cursor="crosshair")
     pick_canvas.grid(row=1, column=0, sticky="nsew", pady=4)
 
@@ -1796,7 +1827,7 @@ def launch_gui():
                 entries += [(n, c, "component") for c in cs]
         except ValueError:
             ttk.Label(swatches, text="(colors field is not NAME:R,G,B)",
-                      foreground="#a00").pack(side="left")
+                      style="Error.TLabel").pack(side="left")
             return
         try:
             for n, cs in parse_color_spec(ignore_var.get()).items():
@@ -1812,7 +1843,7 @@ def launch_gui():
                 pass
         if not entries:
             ttk.Label(swatches, text="no colors picked - auto-detect will run",
-                      foreground="#777").pack(side="left")
+                      style="Hint.TLabel").pack(side="left")
             return
         for name, rgbv, kind in entries:
             hexc = "#%02x%02x%02x" % tuple(int(max(0, min(255, v))) for v in rgbv)
@@ -1822,7 +1853,7 @@ def launch_gui():
                      borderwidth=1).pack()
             ttk.Label(cell, text=f"{name}" + ("" if kind == "component"
                                               else f" ({kind[:3]})"),
-                      foreground="#555").pack()
+                      style="Hint.TLabel").pack()
 
     def on_pick(event):
         if src["rgb"] is None:
@@ -1902,15 +1933,12 @@ def launch_gui():
                command=do_autodetect).pack(side="left", padx=(0, 6))
     ttk.Button(pick_btns, text="Clear picked colors",
                command=clear_colors).pack(side="left", padx=(0, 6))
-    ttk.Label(pick_btns, foreground="#777",
+    ttk.Label(pick_btns, style="Hint.TLabel",
               text="tip: click the middle of a strand, away from its edge"
               ).pack(side="left")
 
     def append_log(msg):
-        log_text.configure(state="normal")
-        log_text.insert("end", msg.rstrip("\n") + "\n")
-        log_text.see("end")
-        log_text.configure(state="disabled")
+        ui.log_append(log_text, msg.rstrip("\n") + "\n")
 
     def show_preview(path):
         try:

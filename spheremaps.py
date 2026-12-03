@@ -30,6 +30,9 @@ address it named ('<ast.Name object at 0x...>'), and a code with an EMPTY compon
 split diagram (1 pieces that share no crossing)') names that component and gives the code without it.  Every
 report is unchanged.  (2026-10-21, round 4e review: when the code has no drawing even without its empty component
 -- 'DT: [(), (4,6,8,10,2)]', with or without a flip vector -- it says so instead of suggesting that code.)
+Still 1.1 (2026-12-02): the window wears the toolkit's shared look (dtlink_ui.py, the AZBMOST design): a header, a
+card, round "?" buttons (the shared HelpButton, a canvas; the light-blue labels before), help in the shared help window,
+a coloured report and a footer with Compute; every report and drawing is unchanged.
 
 N is the number of classes (orbits) of crossings under the symmetries of the most symmetric RIGID
 realisation of the diagram -- drawn on a sphere (over strand outside: the symmetries that keep over and
@@ -1784,6 +1787,16 @@ def _gui_draw(fig, rep, tag, label):
     return failed
 
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def launch_gui(dt=None, brute_limit=18):
     """A Tk window: a DT code and the brute-force limit in; the N report (every diagram the code describes, four
     materials) and the paper-style drawing of each diagram, crossings shaded by the chosen material's classes, out.
@@ -1802,84 +1815,72 @@ def launch_gui(dt=None, brute_limit=18):
     root = tk.Tk()
     root.title("Symmetry-distinct crossings  --  %s %s" % (os.path.basename(__file__), VERSION))
     state = {"report": None, "busy": False, "canvas": None, "fig": None, "jobs": queue.Queue(), "after": None}
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): header, card, footer
+    ui = _dtlink_ui()
+    ui.tool_window(root, "Symmetry-distinct crossings", tool="crossings", version=VERSION)
+    ui.fit_geometry(root, 1380, 880)
 
     state["help"] = {}
 
     def show_help(key):
         """The pop-up of a "?" button: GUI_HELP[key] in a read-only text box (it can be selected and copied)."""
-        old = state["help"].get(key)
-        if old is not None and old.winfo_exists():
-            old.deiconify()
-            old.lift()
-            return old
         title, message = GUI_HELP[key]
-        win = tk.Toplevel(root)
-        win.title("Help: " + title)
-        win.transient(root)
-        lines = message.splitlines() or [""]
-        box = tk.Text(win, wrap="word", font=("Menlo", 11), padx=10, pady=8, relief="flat",
-                      width=max(60, min(96, max(len(ln) for ln in lines) + 2)),
-                      height=max(8, min(36, len(lines) + 1)))
-        scroll = ttk.Scrollbar(win, orient="vertical", command=box.yview)
-        box.configure(yscrollcommand=scroll.set)
-        box.insert("1.0", message)
-        box.configure(state="disabled")
-        ttk.Button(win, text="Close", command=win.destroy).pack(side="bottom", anchor="e", padx=8, pady=8)
-        scroll.pack(side="right", fill="y")
-        box.pack(side="left", fill="both", expand=True)
-        win.bind("<Escape>", lambda _e: win.destroy())
+        win = ui.show_help(root, title, message, key="spheremaps:" + key, window_title="Help: " + title)
         state["help"][key] = win
         return win
 
     def help_button(parent, key):
-        """A light-blue "?" (a Label: macOS draws tk.Button in its own colours and would ignore the blue)."""
-        btn = tk.Label(parent, text="?", width=2, bg="#cfeeff", fg="#0b3d63", relief="raised", bd=1,
-                       cursor="hand2", font=("TkDefaultFont", 11, "bold"))
-        btn.bind("<Button-1>", lambda _e: show_help(key))
-        btn.bind("<Enter>", lambda _e: btn.configure(bg="#aee3ff"))
-        btn.bind("<Leave>", lambda _e: btn.configure(bg="#cfeeff"))
-        return btn
+        """A round "?" (the shared look's HelpButton; it was a light-blue Label)."""
+        return ui.HelpButton(parent, command=lambda: show_help(key))
 
-    top = ttk.Frame(root, padding=8)
-    top.pack(fill="x")
-    ttk.Label(top, text="DT code").grid(row=0, column=0, sticky="w")
+    status = tk.StringVar(value="Enter a signed DT code, optionally with its flip vector ('DT: [...], [0,1,...]': "
+                                "one realisation, in that hand), and press Compute (or Return).")
+    footer = ui.Footer(root, textvariable=status)
+    footer.pack(side="bottom", fill="x")
+    ui.hairline(root).pack(side="bottom", fill="x")
+    buttons = footer.buttons
+
+    outer = ttk.Frame(root, padding=(20, 14, 20, 12))
+    outer.pack(side="top", fill="both", expand=True)
+    outer.columnconfigure(0, weight=1)
+    outer.rowconfigure(1, weight=1)
+    top = ui.Card(outer, "Diagram")
+    top.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+    ui.field_label(top, "DT code").grid(row=0, column=0, sticky="w", padx=(0, 10))
     dt_var = tk.StringVar(value=dt or GUI_EXAMPLE)
     ttk.Entry(top, textvariable=dt_var, width=90).grid(row=0, column=1, sticky="we", padx=4)
     help_buttons = {"dt": help_button(top, "dt")}
-    help_buttons["dt"].grid(row=0, column=2, sticky="w")
+    help_buttons["dt"].grid(row=0, column=2, sticky="w", padx=(6, 0))
     options = ttk.Frame(top)
-    options.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 0))
-    ttk.Label(options, text="brute-force limit").pack(side="left")
+    options.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+    ui.field_label(options, "brute-force limit").pack(side="left")
     lim_var = tk.IntVar(value=int(brute_limit))
-    ttk.Spinbox(options, from_=4, to=30, textvariable=lim_var, width=5).pack(side="left", padx=(4, 2))
+    ttk.Spinbox(options, from_=4, to=30, textvariable=lim_var, width=5).pack(side="left", padx=(6, 2))
     help_buttons["limit"] = help_button(options, "limit")
-    help_buttons["limit"].pack(side="left", padx=(0, 18))
-    ttk.Label(options, text="shade the classes of").pack(side="left")
+    help_buttons["limit"].pack(side="left", padx=(4, 24))
+    ui.field_label(options, "shade the classes of").pack(side="left")
     mat_var = tk.StringVar(value=GUI_MATERIALS[0][0])
     mat_box = ttk.Combobox(options, textvariable=mat_var, values=[m for m, _ in GUI_MATERIALS], state="readonly",
                            width=32)
-    mat_box.pack(side="left", padx=(4, 2))
+    mat_box.pack(side="left", padx=(6, 2))
     help_buttons["material"] = help_button(options, "material")
-    help_buttons["material"].pack(side="left", padx=(0, 18))
+    help_buttons["material"].pack(side="left", padx=(4, 24))
     draw_var = tk.BooleanVar(value=True)
     ttk.Checkbutton(options, text="draw (paper style)", variable=draw_var).pack(side="left")
     help_buttons["draw"] = help_button(options, "draw")
-    help_buttons["draw"].pack(side="left", padx=(2, 0))
-    buttons = ttk.Frame(top)
-    buttons.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
+    help_buttons["draw"].pack(side="left", padx=(4, 0))
     top.columnconfigure(1, weight=1)
 
-    body = ttk.PanedWindow(root, orient="horizontal")
-    body.pack(fill="both", expand=True, padx=8, pady=4)
-    text = ScrolledText(body, width=84, height=30, font=("Menlo", 11))
-    body.add(text, weight=1)
-    status = tk.StringVar(value="Enter a signed DT code, optionally with its flip vector ('DT: [...], [0,1,...]': "
-                                "one realisation, in that hand), and press Compute (or Return).")
-    ttk.Label(root, textvariable=status, padding=(8, 0, 8, 6)).pack(fill="x")
+    body = ttk.PanedWindow(outer, orient="horizontal")
+    body.grid(row=1, column=0, sticky="nsew")
+    text_view = ui.LogView(body, height=30)
+    text = text_view.text
+    text.configure(width=84)
+    body.add(text_view, weight=1)
 
     def show(msg):
         text.delete("1.0", "end")
-        text.insert("end", msg)
+        ui.log_append(text, msg, see=False)       # [error]/[ok] lines in their colours
 
     def put_figure(fig):
         """Swap a finished Figure onto the screen (Tk thread only)."""
@@ -2028,13 +2029,15 @@ def launch_gui(dt=None, brute_limit=18):
             root.after_cancel(state["after"])
         root.destroy()
 
-    button_list = [ttk.Button(buttons, text="Compute", command=compute),
-                   ttk.Button(buttons, text="Save JSON ...", command=save_json),
-                   ttk.Button(buttons, text="Save figure ...", command=save_figure),
-                   ttk.Button(buttons, text="Self-test", command=run_selftest)]
-    for b in button_list:
-        b.pack(side="left", padx=(0, 6))
-    ttk.Button(buttons, text="Close", command=close).pack(side="left")
+    button_list = [ttk.Button(buttons, text="Compute", command=compute, style="Accent.TButton"),
+                   ttk.Button(buttons, text="Save JSON ...", command=save_json, style="Footer.TButton"),
+                   ttk.Button(buttons, text="Save figure ...", command=save_figure, style="Footer.TButton"),
+                   ttk.Button(buttons, text="Self-test", command=run_selftest, style="Footer.TButton")]
+    # in the footer, right to left by importance: Close, Self-test, Save figure, Save JSON, then Compute
+    ttk.Button(buttons, text="Close", command=close, style="Footer.TButton").pack(side="left", padx=(8, 0))
+    for b in reversed(button_list[1:]):
+        b.pack(side="left", padx=(8, 0))
+    button_list[0].pack(side="left", padx=(8, 0))
     mat_box.bind("<<ComboboxSelected>>", redraw)
     draw_var.trace_add("write", lambda *_: redraw())
     root.bind("<Return>", compute)

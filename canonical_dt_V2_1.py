@@ -107,6 +107,9 @@ Changes
     flips_mode=) adds 'canonical_flips' / 'canonical_dt_flips' and the
     realisation's exact symmetry only when a vector is given; CLI
     --flips-mode and --selftest.  A bare code's output is unchanged.
+2.1 (2026-12-02): the window wears the toolkit's shared look (dtlink_ui.py,
+    the AZBMOST design: a header, a card, a coloured log, a footer with
+    Compute); every control and the computation are unchanged.
 2.1, round 4e (2026-10-20): the command line refuses a BARE code it cannot
     read in one line (argparse's 'canonical_dt_V2_1.py: error: ...', exit 2),
     as it already did for a code with a flip vector, instead of a traceback:
@@ -1537,10 +1540,20 @@ def report_text(res, list_ops=False):
 DEFAULT_DT = "DT: [(-8,-12,16),(-24,-22,-28,-26),(-10,-14,-2),(-20,-6,-18,-4)]"
 
 
+def _dtlink_ui():
+    """The toolkit's shared look (2026-12-02): dtlink_ui.py beside this file, the DT Link Toolkit's port of the
+    AZBMOST design.  Only the window needs it; the command line never imports it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dtlink_ui
+    return dtlink_ui
+
+
 def launch_gui(defaults=None):
     try:
         import tkinter as tk
-        from tkinter import scrolledtext
+        from tkinter import scrolledtext  # noqa: F401
         root = tk.Tk()
     except Exception as exc:  # no Tk / no display
         print("Graphical interface unavailable (%s); running on the command line instead.\n" % exc)
@@ -1552,43 +1565,56 @@ def launch_gui(defaults=None):
 
     import threading
     import queue as _queue
+    from tkinter import ttk
 
+    ui = _dtlink_ui()
     root.title("Canonical DT code & symmetry  v%s" % VERSION)
-    frm = tk.Frame(root, padx=10, pady=8)
-    frm.pack(fill="x")
+    # 2026-12-02: the toolkit's shared look (dtlink_ui, the AZBMOST design): header, card, footer
+    ui.tool_window(root, "Canonical DT code", tool="canonical", version="V" + VERSION)
+    ui.fit_geometry(root, 1000, 720)
+    status_var = tk.StringVar(value="Enter a signed DT code and press Compute.")
+    footer = ui.Footer(root, textvariable=status_var)
+    footer.pack(side="bottom", fill="x")
+    ui.hairline(root).pack(side="bottom", fill="x")
+    footer.add_button("Quit", root.destroy)
+    run_btn = footer.add_button("Compute", primary=True)
+
+    body = ttk.Frame(root, padding=(20, 14, 20, 16))
+    body.pack(side="top", fill="both", expand=True)
+    body.columnconfigure(0, weight=1)
+    body.rowconfigure(1, weight=1)
+    frm = ui.Card(body, "Diagram")
+    frm.grid(row=0, column=0, sticky="ew", pady=(0, 12))
     frm.columnconfigure(1, weight=1)
 
-    tk.Label(frm, text="DT code", anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+    ui.field_label(frm, "DT code").grid(row=0, column=0, sticky="w", pady=4, padx=(0, 12))
     dt_var = tk.StringVar(value=(getattr(defaults, "dt", None) or DEFAULT_DT))
-    tk.Entry(frm, textvariable=dt_var, width=70).grid(row=0, column=1, sticky="we", padx=6)
+    dt_entry = ttk.Entry(frm, textvariable=dt_var, width=70)
+    dt_entry.grid(row=0, column=1, sticky="we", pady=4)
 
     ops_var = tk.BooleanVar(value=bool(getattr(defaults, "ops", False)))
-    tk.Checkbutton(frm, text="list the symmetry operations",
-                   variable=ops_var).grid(row=1, column=1, sticky="w", pady=(2, 0))
+    ttk.Checkbutton(frm, text="list the symmetry operations",
+                    variable=ops_var).grid(row=1, column=1, sticky="w", pady=(2, 0))
 
-    mode_row = tk.Frame(frm)
-    mode_row.grid(row=2, column=1, sticky="w", pady=(2, 0))
-    tk.Label(mode_row, text="flips mode (only with a flip vector)").pack(side="left")
+    mode_row = ttk.Frame(frm)
+    mode_row.grid(row=2, column=1, sticky="w", pady=(4, 0))
+    ui.field_label(mode_row, "flips mode (only with a flip vector)").pack(side="left")
     mode_var = tk.StringVar(value=(getattr(defaults, "flips_mode", None) or "faithful"))
-    tk.OptionMenu(mode_row, mode_var, *FLIPS_MODES).pack(side="left", padx=6)
+    ui.OptionMenu(mode_row, mode_var, *FLIPS_MODES).pack(side="left", padx=6)
 
-    tk.Label(frm, anchor="w", justify="left", fg="#444444",
-             text="Enter a signed DT code and press Compute. V2_1 gives the canonical DT code UP TO\n"
-                  "MIRROR (a diagram and its mirror share it), and the symmetry read from the 3-D\n"
-                  "rendering: rotation order, mirror count and point group (fit residual 0 = exact).\n"
-                  "A flip vector fixes the realisation: DT: [(10, 6, 2, 4, 12, 8)], [0,1,0,0,0,1]\n"
-                  "(bit k = the crossing with odd label 2k+1) adds its canonical form with the flips\n"
-                  "and its exact symmetry on the sphere.")\
-        .grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    ttk.Label(frm, justify="left", style="Hint.TLabel",
+              text="Enter a signed DT code and press Compute. V2_1 gives the canonical DT code UP TO\n"
+                   "MIRROR (a diagram and its mirror share it), and the symmetry read from the 3-D\n"
+                   "rendering: rotation order, mirror count and point group (fit residual 0 = exact).\n"
+                   "A flip vector fixes the realisation: DT: [(10, 6, 2, 4, 12, 8)], [0,1,0,0,0,1]\n"
+                   "(bit k = the crossing with odd label 2k+1) adds its canonical form with the flips\n"
+                   "and its exact symmetry on the sphere.")\
+        .grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
-    btns = tk.Frame(root, padx=10, pady=4)
-    btns.pack(fill="x")
-    run_btn = tk.Button(btns, text="Compute")
-    run_btn.pack(side="left")
-    tk.Button(btns, text="Quit", command=root.destroy).pack(side="right")
-
-    out = scrolledtext.ScrolledText(root, width=96, height=22, font=("Menlo", 10))
-    out.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+    out_view = ui.LogView(body, height=22)
+    out_view.grid(row=1, column=0, sticky="nsew")
+    out = out_view.text
+    out.configure(width=96)
 
     q = _queue.Queue()
 
@@ -1600,10 +1626,10 @@ def launch_gui(defaults=None):
                 if kind == "clear":
                     out.delete("1.0", "end")
                 elif kind == "text":
-                    out.insert("end", payload)
-                    out.see("end")
+                    ui.log_append(out, payload)
                 elif kind == "done":
                     run_btn.config(state="normal")     # re-enable for the next run
+                    status_var.set("Done.")
         except _queue.Empty:
             pass
         root.after(120, _poll)
@@ -1613,6 +1639,7 @@ def launch_gui(defaults=None):
         want_ops = ops_var.get()
         mode = mode_var.get()                          # read Tk state on the main thread
         run_btn.config(state="disabled")
+        status_var.set("Computing ...")
         q.put(("clear", None))
         q.put(("text", "Computing (this can take a few seconds)...\n\n"))
 

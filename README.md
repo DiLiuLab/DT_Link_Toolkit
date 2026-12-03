@@ -47,6 +47,8 @@ spheremaps.py                    Symmetry-distinct crossings N: the diagram as a
 mdfig.py                         The paper's symmetric drawings with class shading (used by spheremaps and the scorer)
 dt_converter.py                  Convert between DT, Gauss, PD, braid and named codes
 figure_to_dt_V3_1.py             Extract a DT code from a diagram image
+dtlink_ui.py                     The windows' shared look (theme, header, cards, help buttons, log, footer)
+dtlink_icons.py                  The toolkit's app icon and one icon per tool, as vector art
 assets/dt_link_toolkit_icon.png  Optional icon for the launcher (Borromean rings)
 assets/strand_passage_icon.png   Optional window/task-menu icon
 assets/score_diagram_icon.png    Optional icon for the diagram scoring GUI
@@ -77,15 +79,16 @@ still name their imports and must be repointed on a bump.
 Clone the repository:
 
 ```bash
-git clone https://github.com/DiLiuLab/dt_strand_passage_explorer.git
-cd dt_strand_passage_explorer
+git clone https://github.com/DiLiuLab/DT_Link_Toolkit.git
+cd DT_Link_Toolkit
 ```
 
 `git clone` downloads the project into a new folder and sets `origin` to the
 GitHub repository, so future updates know where to come from.
 
-The repository slug remains `dt_strand_passage_explorer` for continuity, even
-though the project name is now DT Link Toolkit.
+The repository was called `dt_strand_passage_explorer` before the project became
+the DT Link Toolkit; GitHub forwards the old address, so an older clone keeps
+pulling.
 
 Install the regular Python dependencies:
 
@@ -112,8 +115,15 @@ python3 DT_Link_Toolkit.py
 ```
 
 Click a tool to start it; the `Arguments` field is passed straight through, and
-the launcher stays open so several tools can be run at once. Any tool can also be
-started directly:
+the launcher stays open so several tools can be run at once. The window lists every
+tool with its icon, its purpose and the script it resolves to; the `?` beside a tool
+shows that tool's `--help`. What a started tool prints (stdout and stderr) appears in
+the log on the right, as it prints it -- the tools without a window (`grid`, `bing`,
+`find`) are usable from the launcher this way -- and is kept in a file under
+`~/.cache/dt_link_toolkit/logs/` (the newest 40; the log names the file), so a tool
+keeps running, and writing, after the launcher is closed. The interpreters are probed
+in the background, so the window stays usable during a cold Sage start. Any tool can
+also be started directly:
 
 ```bash
 python3 DT_Link_Toolkit.py <tool> [tool arguments...]
@@ -148,6 +158,19 @@ version suffix is understood â€” `nameV2_1.py`, `name_V2_1.py`, `name_v2_1.py` â
 the comparison is numeric, so `V10_0` correctly beats `V2_0`. Backup, copied or
 dated files (`nameV2_1_backup.py`, `nameV2_1 copy.py`, `nameV2_1_20261011.py`) and
 folders are never picked; every resolver in the toolkit follows this one rule.
+
+### The windows' look
+
+Every window -- the launcher and the eight tools with a window -- shares one look,
+`dtlink_ui.py`: the DT Link Toolkit's port of the AZBMOST design (December 2026), with
+the DiLiuLab colours, a header naming the tool beside its icon (`dtlink_icons.py`,
+vector art drawn crisp at any size), the inputs grouped in cards, round `?` buttons
+whose explanations open in a copyable help window, a log that shows `[ok]`, `[warn]`
+and `[error]` lines in colour, and the run buttons in a footer. Only the look changed:
+every field, default, button and command is the one the window had, and a window
+sizes itself to the screen. `python3 dtlink_ui.py --demo` shows every widget;
+`python3 dtlink_icons.py --svg OUT_DIR` writes every icon as SVG. The command lines
+never import either file.
 
 ### Which Python the launcher uses
 
