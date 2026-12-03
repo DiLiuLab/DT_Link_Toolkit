@@ -14,13 +14,16 @@ Tools:
     strand-passage   Strand-passage explorer (GUI / --nongui / --demo)
     score            Diagram generation, deduplication, and scoring
     puncture         Atlas of the plane drawings, one per punctured face
-    grid             Minimal grid diagram (arc presentation) and its 3-D lift
-    bing             Bing double of a knot or of one link component
+    grid             Minimal grid diagram (arc presentation) and its 3-D lift  (no GUI)
+    bing             Bing double of a knot or of one link component  (no GUI)
     canonical        Canonical DT code and diagram symmetry
     crossings        Symmetry-distinct crossings N (exact sphere maps, four materials)
     convert          Convert between DT, Gauss, PD, braid and named codes
     figure           Extract a DT code from a diagram image
-    find             Search SnapPy databases for a DT match
+    find             Search SnapPy databases for a DT match  (no GUI)
+
+The three tools marked (no GUI) have no window: they always run with the
+arguments given and print their results.
 
 Version-independent tool lookup
 -------------------------------
@@ -64,7 +67,10 @@ tool prints (stdout and stderr) is followed into the log on the right -- tools w
 a window (grid, bing, find) used to print only to the terminal the launcher came from,
 or nowhere when it was opened from the Dock -- and kept in a file under
 ``~/.cache/dt_link_toolkit/logs/`` (the newest 40), so a tool keeps running and
-writing after the launcher closes.
+writing after the launcher closes.  The tools without a window carry a "no GUI"
+tag, here and in ``--help``, ``--list`` and ``--menu``; clicking one with the
+Arguments box empty says in the log that it needs arguments, instead of starting
+it only for it to stop with its usage message.
 """
 
 from __future__ import annotations
@@ -120,7 +126,10 @@ class Tool(NamedTuple):
 # ``gui`` says how the tool decides between a window and a headless run:
 #   "optional" -- GUI when given no arguments or --gui   (draw, score, canonical)
 #   "default"  -- GUI unless a headless flag is present  (strand-passage)
-#   "never"    -- always headless                        (find)
+#   "never"    -- always headless, no window at all      (grid, bing, find);
+#                 every list of tools the launcher shows tags these with NO_GUI
+NO_GUI = "no GUI"
+
 TOOLS: Tuple[Tool, ...] = (
     Tool(
         key="draw",
@@ -571,10 +580,11 @@ quoted argument:
 
     --dt "DT: [(4, 6, 2)], [1,1,0]"
 
-Leave the box empty to open a tool's own window.  Tools marked "output in the
-log" (grid, bing, find) have no window: they run with these arguments and what
-they print appears in the log on the right (and in a log file, whose path the
-log names).  The ? beside a tool shows its --help."""
+Leave the box empty to open a tool's own window.  The tools tagged "no GUI"
+(grid, bing, find) have no window, so they need arguments here, for example
+--dt "DT: [(4, 6, 2)]": they run with them, and what they print appears in the
+log on the right (and in a log file, whose path the log names).  The ? beside
+a tool shows its --help, with every option it takes."""
 
 INTERP_HELP = """\
 The toolkit runs under Sage's Python (which brings the Sage algebra) or under
@@ -687,10 +697,14 @@ def gui_launcher(prefer: str = "auto") -> int:
     args_var = tk.StringVar()
     args_entry = ttk.Entry(args_card, textvariable=args_var)
     args_entry.grid(row=0, column=0, sticky="ew")
-    ttk.Label(args_card, style="Hint.TLabel" if ui is not None else "TLabel",
+    args_hint = ttk.Label(args_card, style="Hint.TLabel" if ui is not None else "TLabel", justify="left",
               text="For example --dt \"DT: [(4,6,2)]\".  A DT code with its flip vector, which fixes the "
-                   "chirality, is one quoted argument: --dt \"DT: [(4, 6, 2)], [1,1,0]\".  "
-                   "Empty: open the tool's own window.").grid(row=1, column=0, sticky="w", pady=(6, 0))
+                   "chirality, is one quoted argument: --dt \"DT: [(4, 6, 2)], [1,1,0]\".\n"
+                   "Empty: open the tool's own window.  The tools tagged \"no GUI\" have none: they need "
+                   "arguments here.")
+    args_hint.grid(row=1, column=0, sticky="w", pady=(6, 0))
+    # wrap with the card, so a narrow window never cuts the hint off
+    args_card.bind("<Configure>", lambda e: args_hint.configure(wraplength=max(200, e.width - 40)), add="+")
 
     tool_rows: Dict[str, object] = {}
     if ui is not None:
@@ -702,7 +716,8 @@ def gui_launcher(prefer: str = "auto") -> int:
             if tool.gui == "never":
                 desc += "  ·  output in the log"
             row = tools.add(tool.key, command=lambda t=tool: run_tool(t), description=desc,
-                            icon="tool:" + tool.key, help_command=lambda t=tool: show_tool_help(t))
+                            icon="tool:" + tool.key, help_command=lambda t=tool: show_tool_help(t),
+                            badge=NO_GUI if tool.gui == "never" else None)
             if script is None:
                 row.configure(state="disabled")
             tool_rows[tool.key] = row
@@ -718,8 +733,10 @@ def gui_launcher(prefer: str = "auto") -> int:
                 btn.state(["disabled"])
             cell = ttk.Frame(table)
             cell.grid(row=r, column=1, sticky="we", padx=(10, 0))
-            ttk.Label(cell, text=tool.desc).pack(anchor="w")
-            ttk.Label(cell, text=script.name if script is not None else "(not found)",
+            no_gui = tool.gui == "never"
+            ttk.Label(cell, text=tool.desc + ("  ({})".format(NO_GUI) if no_gui else "")).pack(anchor="w")
+            ttk.Label(cell, text=(script.name if script is not None else "(not found)")
+                      + ("  ·  output in the log" if no_gui else ""),
                       foreground="#777").pack(anchor="w")
             tool_rows[tool.key] = btn
 
@@ -834,6 +851,14 @@ def gui_launcher(prefer: str = "auto") -> int:
             extra = shlex.split(args_var.get().strip())
         except ValueError as exc:
             say("error: could not parse arguments: {}".format(exc))
+            return
+        if tool.gui == "never" and not extra:
+            # started bare it would only stop with its usage message ("give --dt ...")
+            say("{0} has no GUI, so it needs arguments: type them in the Arguments box above, for "
+                "example --dt \"DT: [(4, 6, 2)]\", and click {0} again.  Its ? lists every option."
+                .format(tool.key))
+            footer_var.set("{} has no GUI: give it arguments above.".format(tool.key))
+            args_entry.focus_set()
             return
         footer_var.set("Starting {} ...".format(tool.key))
 
@@ -974,13 +999,20 @@ def gui_launcher(prefer: str = "auto") -> int:
 # Text interface
 # --------------------------------------------------------------------------
 
+def _no_gui_tag(tool: Tool) -> str:
+    """'  (no GUI)' for a tool without a window, '' otherwise (the text lists' tag)."""
+    return "  ({})".format(NO_GUI) if tool.gui == "never" else ""
+
+
 def print_usage(stream=sys.stdout) -> None:
     width = max(len(t.key) for t in TOOLS)
     stream.write("DT Link Toolkit launcher\n\n")
     stream.write("Usage: DT_Link_Toolkit.py [<tool> [tool arguments...]]\n\n")
     stream.write("Tools:\n")
     for tool in TOOLS:
-        stream.write("  {:<{w}}  {}\n".format(tool.key, tool.desc, w=width))
+        stream.write("  {:<{w}}  {}{}\n".format(tool.key, tool.desc, _no_gui_tag(tool), w=width))
+    stream.write("\nThe tools marked ({}) have no window: give them their arguments\n"
+                 "(<tool> --help lists them).\n".format(NO_GUI))
     stream.write("\nWith no tool, the graphical launcher opens.\n\n")
     stream.write("  --list             show the resolved script and interpreters\n")
     stream.write("  --menu             text menu instead of the graphical launcher\n")
@@ -994,8 +1026,8 @@ def print_list(rescan: bool = False, stream=sys.stdout) -> None:
     stream.write("Tools:\n")
     for tool in TOOLS:
         script = resolve_script(tool)
-        stream.write("  {:<{w}}  {}\n".format(
-            tool.key, script.name if script else "(not found)", w=width))
+        stream.write("  {:<{w}}  {}{}\n".format(
+            tool.key, script.name if script else "(not found)", _no_gui_tag(tool), w=width))
     stream.write("\nInterpreters:\n")
     for interp in interpreters(rescan):
         caps = [c for c in ("tkagg", "sage", "snappy", "skimage") if interp.has(c)]
@@ -1014,7 +1046,7 @@ def text_menu(prefer: str = "auto") -> int:
     print("DT Link Toolkit -- choose a tool:\n")
     for i, tool in enumerate(TOOLS, 1):
         script = resolve_script(tool)
-        print("  {}. {:<15} {}".format(i, tool.key, tool.desc))
+        print("  {}. {:<15} {}{}".format(i, tool.key, tool.desc, _no_gui_tag(tool)))
         print("     {}".format(script.name if script else "(not found)"))
     print("  q. quit\n")
     try:

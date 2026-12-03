@@ -9,9 +9,10 @@ composite widgets: window header, section cards, round help buttons, tool
 lists, a log view, a footer with the run buttons, a help window, and drop-in
 themed stand-ins for the classic Tk widgets.  The widget code is AZBMOST's,
 unchanged; what differs is the identity below (MODULES, TOOL_INFO, the theme's
-name), the icon artwork (dtlink_icons.py beside this file) and the helpers
+name), the icon artwork (dtlink_icons.py beside this file), the helpers
 added at the end of "small widgets" (show_help, field_label, set_label_enabled,
-LogView.append, quit_window).
+LogView.append, quit_window) and ToolRow's optional `badge` (a pill after a
+tool's name: the launcher's "no GUI").
 
 Only the look lives here. Nothing in this file changes what a tool computes,
 reads or writes, and every widget it makes keeps the API of the Tk widget it
@@ -1433,11 +1434,14 @@ class Segmented(tk.Frame):
 
 # ----------------------------------------------------------------- tools list
 class ToolRow(tk.Frame):
-    """One entry of an "Other tools" list: icon, name, description, ?."""
+    """One entry of an "Other tools" list: icon, name, description, ?.
+
+    `badge` (a DT Link Toolkit addition; AZBMOST's rows have none) puts a small neutral pill right after the
+    name, e.g. "no GUI" for a tool without a window.  Without it the row is laid out exactly as before."""
 
     def __init__(self, parent: tk.Misc, label: str, command: Optional[Callable] = None,
                  description: str = "", icon: Optional[str] = None, help_command: Optional[Callable] = None,
-                 hue: str = "blue", bg: str = C.BG) -> None:
+                 hue: str = "blue", bg: str = C.BG, badge: Optional[str] = None) -> None:
         # Widget class "ToolButton", so code and tests can find tool entries.
         super().__init__(parent, class_="ToolButton", background=bg, highlightthickness=0, borderwidth=0,
                          cursor="hand2", takefocus=1)
@@ -1454,14 +1458,26 @@ class ToolRow(tk.Frame):
         self.desc = tk.Label(self, text=description, background=bg, foreground=C.MUTED, font="AzbSmall",
                              anchor="w", justify="left", borderwidth=0)
         self.desc.grid(row=1, column=1, sticky="nw", pady=(0, 6))
+        self.badge: Optional[Pill] = None
+        if badge:
+            # the name keeps its own width and the pill follows it; the description spans both columns
+            self.columnconfigure(1, weight=0)
+            self.columnconfigure(2, weight=1)
+            self.badge = Pill(self, text=badge, fill=C.SUBTLE, fg=C.TEXT_2, outline=C.BORDER, bg=bg, height=18)
+            self.badge.grid(row=0, column=2, sticky="sw", padx=(8, 0), pady=(6, 0))
+            self.desc.grid_configure(columnspan=2)
         if not description:
             self.desc.grid_remove()
             self.name.grid_configure(rowspan=2, sticky="w", pady=6)
+            if self.badge is not None:
+                self.badge.grid_configure(rowspan=2, sticky="w", pady=6)
         self.help: Optional[HelpButton] = None
         if help_command is not None:
             self.help = HelpButton(self, command=help_command, size=18, bg=bg)
-            self.help.grid(row=0, column=2, rowspan=2, sticky="e", padx=(6, 8))
-        for widget in (self, self.icon, self.name, self.desc):
+            self.help.grid(row=0, column=2 if self.badge is None else 3, rowspan=2, sticky="e", padx=(6, 8))
+        # the parts of the row that hover and click with it
+        self._parts = (self, self.icon, self.name, self.desc) + (() if self.badge is None else (self.badge,))
+        for widget in self._parts:
             widget.bind("<Enter>", self._hover_on, add="+")
             widget.bind("<Leave>", self._hover_off, add="+")
             widget.bind("<ButtonRelease-1>", self._click, add="+")
@@ -1481,6 +1497,8 @@ class ToolRow(tk.Frame):
         self.icon.configure(background=bg)
         if self.help is not None:
             self.help.configure(background=bg)
+        if self.badge is not None:
+            self.badge.configure(background=bg)
 
     def _hover_on(self, _event=None) -> None:
         if self._enabled:
@@ -1489,13 +1507,13 @@ class ToolRow(tk.Frame):
     def _hover_off(self, event=None) -> None:
         if event is not None and event.type == tk.EventType.Leave:
             x, y = self.winfo_pointerxy()
-            if self.winfo_containing(x, y) in (self, self.icon, self.name, self.desc):
+            if self.winfo_containing(x, y) in self._parts:
                 return
         self._paint(self._bg)
 
     def _click(self, event: tk.Event) -> None:
         x, y = self.winfo_pointerxy()
-        if self.winfo_containing(x, y) in (self, self.icon, self.name, self.desc):
+        if self.winfo_containing(x, y) in self._parts:
             self.invoke()
 
     def invoke(self) -> None:
@@ -1552,9 +1570,10 @@ class ToolList(ttk.Frame):
                 row=0, column=0, columnspan=self._columns, sticky="w", padx=8, pady=(4, 2))
 
     def add(self, label: str, command: Optional[Callable] = None, description: str = "",
-            icon: Optional[str] = None, help_command: Optional[Callable] = None) -> ToolRow:
+            icon: Optional[str] = None, help_command: Optional[Callable] = None,
+            badge: Optional[str] = None) -> ToolRow:
         row = ToolRow(self, label, command=command, description=description, icon=icon,
-                      help_command=help_command, hue=self._hue)
+                      help_command=help_command, hue=self._hue, badge=badge)
         r, c = divmod(self._count, self._columns)
         row.grid(row=1 + r, column=c, sticky="nsew", padx=0, pady=0)
         self._count += 1

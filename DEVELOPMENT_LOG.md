@@ -50,6 +50,21 @@ The windows' shared look, from AZBMOST (2026-12-02)
   of the drawing now; its `?` help dropped the help's title -- the help window
   shows it.  README's clone address is the repository's current one
   (DiLiuLab/DT_Link_Toolkit).
+* Later the same day, at the user's request ("in the launcher, pls indicate which
+  tool(s) have no GUI"): the three tools without a window -- `grid`, `bing` and
+  `find` (`gui="never"`) -- carry a "no GUI" tag in every list the launcher shows:
+  a pill after the tool's name in the window (`dtlink_ui.ToolRow`'s new optional
+  `badge`; rows without one are laid out as before), "(no GUI)" in the unstyled
+  window and in `--help`, `--list`, `--menu` and the module docstring.  A click on
+  one of them with the Arguments box empty now says in the log (and the footer)
+  that it needs arguments, with an example, and puts the cursor in the box --
+  before, the launcher started it, and all three stop at once with their usage
+  message ("give --dt ..."), which the log reported as "[error] grid exited with
+  code 2".  The Arguments hint says the same on its own line and wraps with the
+  window (it was cut off at the right).  Checked in the styled and the unstyled
+  window: exactly those three tagged, the empty click starts nothing, a click with
+  arguments still runs the tool and its output reaches the log, hover repaints the
+  tag, the widget inventory lost no control (three pills added).
 
 xyz and grid audits: the isometry must take meridians to meridians (2026-11-02)
 -------------------------------------------------------------------------------

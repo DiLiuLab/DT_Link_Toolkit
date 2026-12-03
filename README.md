@@ -117,11 +117,13 @@ python3 DT_Link_Toolkit.py
 Click a tool to start it; the `Arguments` field is passed straight through, and
 the launcher stays open so several tools can be run at once. The window lists every
 tool with its icon, its purpose and the script it resolves to; the `?` beside a tool
-shows that tool's `--help`. What a started tool prints (stdout and stderr) appears in
-the log on the right, as it prints it -- the tools without a window (`grid`, `bing`,
-`find`) are usable from the launcher this way -- and is kept in a file under
-`~/.cache/dt_link_toolkit/logs/` (the newest 40; the log names the file), so a tool
-keeps running, and writing, after the launcher is closed. The interpreters are probed
+shows that tool's `--help`. The three tools without a window (`grid`, `bing`, `find`)
+are tagged "no GUI" there (and in `--help`, `--list` and `--menu`): they run with the
+arguments typed above, and a click with the box empty only says so in the log instead
+of starting a tool that would stop at once with its usage message. What a started tool
+prints (stdout and stderr) appears in the log on the right, as it prints it, and is
+kept in a file under `~/.cache/dt_link_toolkit/logs/` (the newest 40; the log names the
+file), so a tool keeps running, and writing, after the launcher is closed. The interpreters are probed
 in the background, so the window stays usable during a cold Sage start. Any tool can
 also be started directly:
 
