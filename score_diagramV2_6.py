@@ -11,6 +11,10 @@ Still V2.6 (2026-12-26: wrong results that came without a message)
   --dt before anything is calculated -- the Jones polynomials and linking numbers, then the exteriors and their
   2-fold covers (_check_checkpoint_link) -- and the file of another link ends the run in one [error] line.  Where
   these cannot tell two connected sums apart and harvests from both do not meet in one diagram, a [warn] says so.
+* The window names a checkpoint file for every DT code and generator by itself (_own_checkpoint), e.g.
+  chainV2_14-crossings_384ae9c6.jsonl, so two links searched one after the other never meet in one file; before, the
+  second search stopped with that error.  A name that is typed, chosen with Browse or given with --checkpoint is kept
+  (_checkpoint_field).  The command line's default is still chainV2.jsonl.
 * A bare code that spherogram takes for a link NAME -- without 'DT:', with Unicode minus signs, a line break or a space
   at the end -- harvested nothing and left the root as the only diagram, exit 0.  It is handed on in the form
   spherogram reads (_harvest_spelling), and so is one whose one-crossing components are typed without their comma,
@@ -345,6 +349,7 @@ Usage
 
 import argparse
 from fractions import Fraction
+import hashlib
 import importlib.util
 import json
 import math
@@ -6785,6 +6790,37 @@ def _dtlink_ui():
     return dtlink_ui
 
 
+DEFAULT_CHECKPOINT = "chainV2.jsonl"         # the command line's file; the window names one per code (_own_checkpoint)
+
+
+def _own_checkpoint(dt, legacy=False):
+    """The name of the checkpoint file that the window takes for a DT code by itself (2026-12-26): a file holds the codes
+    of ONE link, found by ONE generator.  The name gives the number of crossings and a hash of the code as a run reads
+    it (_with_commas, parse_dt_flips), with its flip vector, so every spelling of a code gives the same file and a later
+    search continues from it, while another code gets another file.  The legacy chain compares a bare root with the
+    stored one as TEXT (generate_chain), so there every spelling has its own file.  Text that is no DT code (a link name,
+    a code that is half typed) is hashed as it stands."""
+    try:
+        given = _with_commas(str(dt).strip())
+        comps, flips = DDOL.parse_dt_flips(given)
+        n = sum(len(c) for c in comps)
+        size = "%d-crossing%s_" % (n, "" if n == 1 else "s")
+        code = _without_comment(given) if legacy and flips is None else _flips_text(LE.dt_to_string(comps), flips)
+    except Exception:  # noqa: BLE001
+        code, size = " ".join(str(dt).split()), ""
+    return "%s_%s%s%s.jsonl" % (os.path.splitext(DEFAULT_CHECKPOINT)[0], size,
+                                hashlib.sha256(code.encode("utf-8")).hexdigest()[:8], "_legacy" if legacy else "")
+
+
+def _checkpoint_field(text, own_before, dt, legacy=False):
+    """(text of the window's checkpoint field, own name) for a DT code and a generator (2026-12-26).  `own_before` is the
+    name the window gave last: the field follows the code as long as it is empty, names a folder or holds that name (in
+    any folder, which is kept); every other name is the user's and stays."""
+    own, text = _own_checkpoint(dt, legacy), str(text).strip()
+    folder, name = (text, "") if os.path.isdir(text) else os.path.split(text)
+    return (os.path.join(folder, own) if name in ("", own_before) else text), own
+
+
 def launch_gui(defaults=None):
     """Tkinter front-end: fill in the parameters and press Run.  Launched when the
     script is started with no arguments or with --gui.  Falls back to a CLI run if
@@ -6797,6 +6833,7 @@ def launch_gui(defaults=None):
         print("Tkinter GUI unavailable (%s); running the pipeline on the CLI instead.\n" % exc)
         if defaults is not None:
             defaults.gui = False
+            defaults.checkpoint = getattr(defaults, "checkpoint", None) or DEFAULT_CHECKPOINT
             run_pipeline(defaults)
         return
 
@@ -6945,18 +6982,22 @@ def launch_gui(defaults=None):
                "de-duplicated by rotation / flip / strand-reversal of the picture). Untick it to "
                "skip that figure; its path, per-group count and rasterize option then grey out."),
         "checkpoint": ("Checkpoint file",
-               "A JSONL file (use Browse to choose its FOLDER and name) recording every diagram "
-               "produced during generation — one line each. It stores only the generated codes, "
-               "not scores or figures, and it is the ONLY exact record of a run, since the seed "
-               "does not make one repeatable.\n\n"
-               "• Resume / extend: if the file exists, generation continues from it. Asking for "
-               "more calls adds only the difference.\n"
+               "A JSONL file recording every diagram produced during generation — one line each. It "
+               "stores only the generated codes, not scores or figures, and it is the ONLY exact record "
+               "of a run, since the seed does not make one repeatable.\n\n"
+               "• One file per link: the window names a file for each DT code by itself and changes the "
+               "name with the code. The name gives the number of crossings and a short key of the code, "
+               "and ends in _legacy for the legacy chain, which stores its codes in another way.\n"
+               "• Your own name: a name that you type or choose with Browse is kept for every code, and "
+               "a run that finds another link in the file is refused. Clear the field to get the "
+               "automatic name back. To keep the automatic files in another folder, enter the folder.\n"
+               "• Resume / extend: if the file exists, generation continues from it. Harvesting makes "
+               "all its Calls again and adds what they find to the file; the legacy chain goes on only "
+               "until the file holds the number of Rounds asked for.\n"
                "• Always recomputed: dedup, Verify, scoring and ALL figures are rebuilt fresh "
-               "from the loaded codes every run — so changing Verify or the raw settings and "
-               "re-running takes effect without re-generating.\n"
-               "• The root DT must match the file, or the run is refused. Do not mix a harvesting "
-               "checkpoint with a legacy-chain one: they hold different things.\n\n"
-               "Example: /path/to/chain.jsonl."),
+               "from the loaded codes every run. To apply a new Verify or raw setting without "
+               "searching again, set Calls or Rounds to 0.\n\n"
+               "Example: %s." % _own_checkpoint(DEFAULT_DT)),
         "xlsx": ("Excel output",
                "Path for the metrics workbook (.xlsx); blank = skip. Contains every score, the "
                "diagram names + clasp structure, and a colour-coded metric-direction legend.\n\n"
@@ -7080,7 +7121,7 @@ def launch_gui(defaults=None):
     _num_pair(("seed", "Seed", dv("seed", 20260708)),
               ("verify", "Verify 0/-1/N", dv("verify", 10)))
     _num_pair(("max_draw", "Max drawn", dv("max_draw", 60)), None)
-    _full_row("checkpoint", "Checkpoint file", dv("checkpoint", "chainV2.jsonl"), browse=True, card=files_card)
+    _full_row("checkpoint", "Checkpoint file", dv("checkpoint", ""), browse=True, card=files_card)
     _full_row("xlsx", "Excel out",
               getattr(defaults, "xlsx", "") or "diagram_scores.xlsx", browse=True, card=files_card)
     _full_row("svg", "Ranked SVG",
@@ -7163,6 +7204,20 @@ def launch_gui(defaults=None):
     until_var.trace_add("write", _sync_generator_state)
     _sync_generator_state()
 
+    # 2026-12-26: a checkpoint holds one link, so the field follows the DT code and the generator (_checkpoint_field)
+    own_checkpoint = [""]                    # the name the window gave last
+
+    def _sync_checkpoint(*_):
+        text, own_checkpoint[0] = _checkpoint_field(vars_["checkpoint"].get(), own_checkpoint[0],
+                                                    vars_["dt"].get().strip() or DEFAULT_DT, gen_var.get() == "chain")
+        if text != vars_["checkpoint"].get():
+            vars_["checkpoint"].set(text)
+
+    vars_["dt"].trace_add("write", _sync_checkpoint)
+    gen_var.trace_add("write", _sync_checkpoint)
+    widgets["checkpoint"]["entry"].bind("<FocusOut>", _sync_checkpoint, add="+")   # an emptied field is filled again
+    _sync_checkpoint()
+
     log_view = ui.LogView(body, height=14)
     log_view.grid(row=4, column=0, columnspan=2, sticky="nsew")
     log = log_view.text
@@ -7193,6 +7248,7 @@ def launch_gui(defaults=None):
         root.after(120, _poll)
 
     def _run():
+        _sync_checkpoint()
         try:
             a = argparse.Namespace(
                 dt=vars_["dt"].get().strip() or DEFAULT_DT,
@@ -7201,7 +7257,7 @@ def launch_gui(defaults=None):
                 backtrack_steps=int(vars_["backtrack_steps"].get()),
                 reset_every=int(vars_["reset_every"].get()),
                 seed=int(vars_["seed"].get()),
-                checkpoint=vars_["checkpoint"].get().strip() or "chainV2.jsonl",
+                checkpoint=vars_["checkpoint"].get().strip(),
                 max_seconds=0.0, generate_only=False,
                 max_draw=int(vars_["max_draw"].get()),
                 verify=int(vars_["verify"].get() or 0),
@@ -7233,6 +7289,8 @@ def launch_gui(defaults=None):
         except Exception as exc:  # noqa: BLE001
             q.put("(SnapPy not available: %s)\n" % exc)
 
+        own = own_checkpoint[0]
+
         def _worker():
             # 2026-12-02: stderr too -- the pipeline's [warn] and [complexity] lines go there, and a
             # GUI run used to lose them (they reached the terminal, or nowhere from the launcher)
@@ -7245,6 +7303,9 @@ def launch_gui(defaults=None):
             except ValueError as exc:
                 if _flips_error(exc, a):         # V2.6: one line for a flips run's input errors
                     print("ERROR: %s" % exc)
+                    if "--checkpoint" in str(exc) and os.path.basename(a.checkpoint) != own:
+                        print("In this window, clear the field 'Checkpoint file': it then names a file for this "
+                              "code by itself.")
                 else:
                     import traceback
                     print("ERROR:\n" + traceback.format_exc())
@@ -7301,7 +7362,10 @@ def main(argv=None):
                          "the chain repeatable (see the module docstring); use "
                          "--checkpoint to replay a chain, and pool several runs when an "
                          "exact count matters")
-    ap.add_argument("--checkpoint", default="chainV2.jsonl")
+    ap.add_argument("--checkpoint", default=None,
+                    help="the file that records every diagram found (default: %s); a later run with the same file "
+                         "continues from it.  One file holds one link.  The window names a file for each DT code by "
+                         "itself unless one is given" % DEFAULT_CHECKPOINT)
     ap.add_argument("--canonical-limit", type=float, default=CANONICAL_COST_LIMIT,
                     help="skip the exact canonical form when it would need more than this "
                          "many relabellings (0 = never skip, and risk hours per class on "
@@ -7366,6 +7430,8 @@ def main(argv=None):
     if (not raw) or args.gui:
         launch_gui(args)
         return
+    if args.checkpoint is None:
+        args.checkpoint = DEFAULT_CHECKPOINT
     try:
         run_pipeline(args)
     except ValueError as exc:

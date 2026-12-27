@@ -4,6 +4,24 @@ DT Link Toolkit Development Log
 This file records version-specific development notes and implementation history.
 For installation and everyday usage, see README.md.
 
+A checkpoint file for each code in the scorer's window (2026-12-26)
+-------------------------------------------------------------------
+* The window of `score` proposed `chainV2.jsonl` for every link.  Since the file of
+  another link is refused (see below), a second link searched in the window ended
+  in that error until another name was typed.  The window now names the file after
+  the DT code, for example `chainV2_14-crossings_384ae9c6.jsonl` (the number of
+  crossings and a hash of the code as a run reads it, with its flip vector), and
+  changes the name with the code; the same code continues from its own file.  The
+  legacy chain, whose files hold something else, has names that end in `_legacy`.
+  A name that is typed, chosen with Browse or given with `--checkpoint` is kept, a
+  folder gets the automatic file, and an emptied field goes back to the automatic
+  name.  The default of the command line is still `chainV2.jsonl`.
+* The help of that field says what a second search with the same file does:
+  harvesting makes its calls again and adds what they find, the legacy chain stops
+  at the number of rounds asked for, and 0 calls or rounds only rebuild the scores
+  and figures.  It said that a new setting takes effect without a new search, which
+  was so for the legacy chain only.
+
 Flaws found while the README was tested (2026-12-26)
 ----------------------------------------------------
 Every statement of the rewritten README was tried against the programs.  The
