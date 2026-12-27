@@ -9,6 +9,11 @@ Draw a smooth planar oriented link diagram from a signed Dowker-Thistlethwaite
 
 V5.10 changes
 -------------
+* (2026-12-26, no version bump) A code whose even labels are not 2, 4, ...,
+  2n ('DT: [(4,4,2)]') is refused in one [error] line (it was a traceback),
+  and the [warn] line about false crossings says what the drawing shows: a
+  red line at the top with their number (it said the crossings themselves
+  are flagged in red).  Drawings, curves and every other line are unchanged.
 * (2026-12-02, no version bump) The window wears the toolkit's shared look,
   dtlink_ui.py (the DT Link Toolkit's port of the AZBMOST design, at the
   user's request): its theme, a header with the tool's icon, round "?"
@@ -2149,10 +2154,10 @@ def build_model(comps, negative_even="over", flips=None):
     evens = sorted(even_sign.keys())
     expected = list(range(2, twon + 1, 2))
     if evens != expected:
-        raise ValueError(
+        raise _user_facing(ValueError(
             "Invalid DT code: absolute even labels are %s but must be exactly "
             "%s, with no repeats." % (evens, expected)
-        )
+        ))
 
     def label_of(p):
         if p % 2 == 1:
@@ -15859,8 +15864,9 @@ def prepare_diagram(args, status_stream=None):
     used_layout = args.layout
     # The chosen layout is kept as-is even when it introduces false crossings
     # (there is no automatic fallback to 'planar').  False crossings are drawn
-    # with over/under gaps and flagged in red on the diagram, so the requested
-    # layout -- including a "failed" kamada -- is preserved for inspection.
+    # with over/under gaps, and a red line at the top of the drawing gives their
+    # number (they are not marked one by one), so the requested layout --
+    # including a "failed" kamada -- is preserved for inspection.
     if false > 0:
         _nf = len(_audit["false"])
         _kinds = {}
@@ -15875,8 +15881,9 @@ def prepare_diagram(args, status_stream=None):
         if _nf:
             out.write(
                 "[warn] layout '%s' has %d false crossing(s)%s; kept as requested. "
-                "They are flagged in red on the diagram (transversal ones drawn "
-                "with over/under gaps).\n"
+                "A red line at the top of the drawing says so; the false crossings "
+                "themselves are not marked (transversal ones are drawn with "
+                "over/under gaps).\n"
                 % (args.layout, _nf, _extra)
             )
         if _audit["missing"]:

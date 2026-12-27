@@ -1,37 +1,32 @@
-# Python dependencies for DT Link Toolkit.
+# Python packages for the DT Link Toolkit (Python 3.10 to 3.13).
 #
-#   pip install -r requirements.txt
+#   python3 -m pip install -r requirements.txt
+#   python3 -m pip install snappy==3.2 spherogram==2.3
 #
-# NOTE: SnapPy is intentionally NOT listed here. Full functionality (topological
-# simplification, Jones/linking invariants, component-colour matching) needs
-# SnapPy running inside Sage, and on the maintainer's macOS setup SnapPy is
-# provided by the Sage install, not by pip. Run the tool as:
+# The second command installs SnapPy and Spherogram, which simplify, identify
+# and compare the links.  Their versions are fixed because newer versions have
+# not been tested with the toolkit.
 #
-#   sage -python strand_passage_guiV4_3.py ...
+# The windows need Tk, which is not a pip package.  It comes with the Python
+# installers from python.org and Anaconda.  Homebrew provides it separately,
+# for example as python-tk@3.13, and Debian and Ubuntu as python3-tk.
 #
-# Without Sage/SnapPy the app still runs on the continuity engine only and warns
-# that Jones polynomials are unavailable. `tkinter` (GUI) ships with CPython.
+# SageMath is optional.  It adds the Jones polynomials to strand-passage,
+# whose window then also keeps the colors of the components, and the linking
+# matrices and some polynomials to check_two_dt.py.  It uses its own Python
+# environment, which needs the packages as well:
+#
+#   sage -pip install snappy==3.2 spherogram==2.3 pandas openpyxl
 
 numpy>=1.21
 networkx>=2.6
 matplotlib>=3.4
+scipy>=1.7
 
-# Needed only for the --nongui spreadsheet output:
+# Workbooks (.xlsx) written by score and strand-passage
 pandas>=1.3
 openpyxl>=3.0
 
-# Optional for score_diagramV2_6.py: used for optimal point-cloud assignment
-# in symmetry scoring. The tool has a greedy fallback when SciPy is absent.
-# scipy>=1.7
-
-# Needed only for figure_to_dt_V3_1.py (extract a DT code from a diagram image):
-# scikit-image, SciPy, and Pillow. These typically live in the plain Python 3
-# environment rather than Sage, which is why the launcher runs the figure tool
-# under Python 3. spherogram (optional) enables its --validate check.
+# Reading a DT code from a picture (figure)
 scikit-image>=0.19
-scipy>=1.7
 Pillow>=8.0
-
-# If you want SnapPy without Sage (limited; Jones needs Sage), you can try:
-#   pip install snappy
-# but the supported path for this project is `sage -python`.

@@ -97,6 +97,8 @@ Changes
     reading to compare; give that code its flip vector, e.g.
     'DT: [(8,6,2,4)], [0,1,0,0]' (dt_converter's reading)".  Every other
     message, and every run that compared before, is unchanged.
+1.1 (2026-12-26): a bare code whose labels are repeated or missing
+    ('DT: [(4,4,2)]') is refused in one line, exit 2, instead of a traceback.
 """
 import argparse
 import ast
@@ -640,6 +642,11 @@ def _bare_refusal(dt):
     try:
         import dt_converter as C
         comps = [tuple(int(x) for x in c) for c in dt]
+        try:
+            C.validate_dt_components([c for c in comps if len(c)])
+        except C.ConversionError as exc:
+            return ("it is not a well-formed DT code (%s), so there is nothing to "
+                    "compare; check the code" % exc)
         why = C.no_diagram_reason(comps)
         if why:
             return why + ", so there is nothing to compare; check the code"

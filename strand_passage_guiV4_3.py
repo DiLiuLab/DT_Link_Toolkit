@@ -140,6 +140,9 @@ What is new in V4.3
   vector -- spherogram builds no realisation with a trailing empty
   component -- but names the component to drop (without it the run
   follows a reading, exit 0).  Codes that ran run exactly as before.
+* (2026-12-26) ``--nongui`` and ``--demo`` refuse an ``--out`` file in a folder
+  that does not exist before the run (it ended in a traceback after it).
+  Component colours are matched in more cases (``link_engine_v4_1``).
 * Imports ``draw_dt_original_labelsV5_10.py`` and ``link_engine_v4_1.py``.
 
 What is new in V4.2
@@ -4203,6 +4206,11 @@ def main():
     warn_if_no_sage()
 
     if args.nongui or args.demo is not None:
+        folder = os.path.dirname(args.out) if args.out else ""
+        if folder and not os.path.isdir(folder):    # said before the run, not after it
+            print("[error] the folder %s of --out %s does not exist; create it or name "
+                  "another file" % (folder, args.out), file=sys.stderr)
+            sys.exit(2)
         # a bare code no diagram on the sphere has: --nongui and --demo ended
         # in a traceback ("Link isn't planar", "The crossing graph is not
         # planar"); one line instead

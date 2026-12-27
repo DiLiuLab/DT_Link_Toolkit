@@ -191,6 +191,9 @@ Changes
                     lookup's names (process_query, split_query,
                     set_decode_timeout, DecodeTimeout, ...) can still be
                     imported from it (they are dt_converter's).
+                    (2026-12-26) an --output file in a folder that does not
+                    exist is refused before the lookup (it ended in a
+                    traceback after it).
 """
 
 import argparse
@@ -485,6 +488,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         parser.error("Provide at least one --dt value or an --input file.")
     if args.max_matches < 1:
         parser.error("--max-matches must be at least 1.")
+    folder = os.path.dirname(args.output) if args.output else ""
+    if folder and not os.path.isdir(folder):        # said before the lookup, not after it
+        parser.error("the folder {} of --output {} does not exist; create it or name another "
+                     "file".format(folder, args.output))
     if not (args.timeout >= 0 and args.timeout != float("inf")):
         parser.error("--timeout wants a finite number of seconds >= 0 (0 = no limit); got {!r}."
                      .format(args.timeout))

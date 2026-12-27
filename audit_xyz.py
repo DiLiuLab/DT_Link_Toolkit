@@ -97,6 +97,22 @@ build that FAILs so.  The isometries come from the same SnapPy kernel call as
 the plain test, so the check costs nothing measurable, and every other audit
 line is unchanged.  It is still blind to mirror images: an
 orientation-reversing isometry takes meridians to meridians too.
+
+Still 1.1 (2026-12-26): two false FAILs of correct curves are gone.  A ring
+that is not linked with the rest ('DT: [(4,6,2),(-8,)]') loses its last
+crossing when the curve is simplified, and the curve's exterior then had a
+cusp fewer than the reference's, which SnapPy calls "not isometric".  Rings
+left without crossings are now counted on both sides and the rest is
+compared (``_free_rings``); when the counts still differ, the Jones
+polynomials decide (``_compare_free_rings``).  And SnapPy sometimes finds no
+isometry between two exteriors of one link (equal volumes, a FAIL in about
+one audit in ten on one 30-crossing link): the question is repeated on
+re-triangulated copies (``_repeated_isometry_test``) and on another
+projection before a curve FAILs, unless both exteriors are hyperbolic with
+different volumes.  A curve that has not as many rings as the code FAILs: a
+figure-eight knot and a separate ring read [ok] against the knot's code,
+because the ring leaves no cusp in the exterior.  Every other audit line is
+unchanged.
 """
 import argparse
 import os
@@ -724,12 +740,48 @@ def audit_components_against_dt(xyz_components, dt_string, attempts=4,
                              prefer_flips=prefer_flips)
 
 
-def _simplified_crossings(L, rounds=4):
-    """Crossings left after simplifying a COPY of L."""
+def _simplified(L, rounds=4):
+    """A simplified COPY of L."""
     c = L.copy()
     for _r in range(rounds):
         c.simplify('global')
-    return len(c.crossings)
+    return c
+
+
+def _free_rings(L, ncomp):
+    """How many of a link's ``ncomp`` components have no crossing left in L:
+    rings that are not linked with anything (2026-12-26).  spherogram drops
+    them from the diagram, so its exterior has no cusp for them."""
+    return ncomp - len(L.link_components)
+
+
+def _empty_components(dt_string, given=None):
+    """How many components of the code are empty, '()': spherogram's reading
+    leaves them out."""
+    try:
+        comps = given[0] if given is not None else _dt_components(dt_string)
+        return sum(1 for c in comps if len(c) == 0)
+    except Exception:  # noqa: BLE001 -- a link name, say
+        return 0
+
+
+def _exterior_and_volume(L):
+    """(exterior, volume) of a spherogram Link, the solution re-triangulated
+    up to five times until it is positively oriented."""
+    M = L.exterior()
+    for _r in range(5):
+        if 'positive' in M.solution_type():
+            break
+        M.randomize()
+    return M, float(M.volume())
+
+
+def _is_positive(M):
+    """A hyperbolic structure beyond doubt: all tetrahedra positively oriented."""
+    try:
+        return 'all tetrahedra positively' in M.solution_type()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _unpack_flips(fl):
@@ -1167,8 +1219,12 @@ def _audit_against_dt(xyz_components, dt_string, attempts, simplify_rounds,
             ref = spherogram.Link(_bare_text(dt_string))
             Mref = ref.exterior()
             vref = float(Mref.volume())
-            ref_trivial = _simplified_crossings(ref) == 0
             ref_ncomp = len(ref.link_components)
+            small = _simplified(ref)
+            ref_trivial = len(small.crossings) == 0
+            if _free_rings(small, ref_ncomp) and not ref_trivial:
+                Mref, vref = _exterior_and_volume(small)     # 2026-12-26: without the free rings
+            ref = small
         except Exception as e:
             first = '%s' % str(e)[:60]
             # round 4e (2026-10-20): spherogram took the text for a link NAME
@@ -1236,12 +1292,17 @@ def _audit_against_dt(xyz_components, dt_string, attempts, simplify_rounds,
             ref_hyp = True
     if abs(vref) < 5e-5:           # a degenerate structure's volume prints as -0.0000 at random
         vref = 0.0
-    if jones is None:
-        r = _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, ref_hyp,
-                                    ref_trivial, ref_ncomp)
-    else:
-        r = _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, ref_hyp,
-                                    ref_trivial, ref_ncomp, jones=jones)
+    # 2026-12-26: another number of rings is another link.  A ring not linked
+    # with the rest leaves no cusp, so the exteriors do not show it (a figure-
+    # eight knot and a separate ring read [ok] against the knot's code).
+    if len(comps) != ref_ncomp:
+        if len(comps) != ref_ncomp + _empty_components(dt_string, given):
+            return {'status': 'FAIL',
+                    'detail': 'curve link is NOT the DT link: the curve has %d ring(s) and the '
+                              'DT link %d' % (len(comps), ref_ncomp) + note}
+        ref_ncomp = len(comps)     # an empty component is a ring without crossings
+    r = _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, ref_hyp,
+                                ref_trivial, ref_ncomp, jones=jones, ref=ref)
     if note:
         r = dict(r, detail=r['detail'] + note)
     return r
@@ -1290,13 +1351,101 @@ def _isometric_keeping_meridians(M, Mref):
     return True, any(i.extends_to_link() for i in isos)
 
 
+def _repeated_isometry_test(M, Mref, tries=6):
+    """``_isometric_keeping_meridians``, asked again before a "no" is believed
+    (2026-12-26).  SnapPy can find no isometry, or not the one that keeps the
+    meridians, between two exteriors of ONE link: on a 30-crossing five-ring
+    link with a symmetric exterior (volume 57.0091) about one question in
+    twenty was answered so.  Every further question is put to re-triangulated
+    copies, and the first "yes" settles it (an isometry is a proof); the
+    first answer stands when ``tries`` answers agree on "no".  Raises what the
+    first question raises."""
+    first = _isometric_keeping_meridians(M, Mref)
+    if first[0] is not False and first[1] is not False:
+        return first
+    for _r in range(tries - 1):
+        A, B = M.copy(), Mref.copy()
+        A.randomize(); B.randomize()
+        try:
+            again = _isometric_keeping_meridians(A, B)
+        except Exception:  # noqa: BLE001 -- undecided this time
+            continue
+        if again[0] is not False and again[1] is not False:
+            return again
+    return first
+
+
+def _unlink_class(ncomp):
+    """``_jones_class`` of the unlink of ``ncomp`` components."""
+    j = _jones_unlink(ncomp)
+    return tuple(j.get(e, 0) for e in range(min(j), max(j) + 1))
+
+
+def _jones_class(L, free):
+    """The Jones polynomial of a spherogram Link and ``free`` rings not linked
+    with it, up to mirror image and orientation (dt_converter), or None when
+    dt_converter is missing or the diagram is beyond its bounds."""
+    if len(L.crossings) == 0:
+        return _unlink_class(free)
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import dt_converter as C
+        comps, flips = C.link_to_dt(L)
+        return C._jones_class(comps, flips, split=free)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _comes_undone(L, tries=10):
+    """True when a diagram the simplifier left with crossings is an unlink
+    after all: complicated and simplified again, up to ``tries`` times."""
+    L = L.copy()
+    for _r in range(tries):
+        L.backtrack(20)
+        for _s in range(3):
+            L.simplify('global')
+        if len(L.crossings) == 0:
+            return True
+    return False
+
+
+def _compare_free_rings(L, free, ref, ref_free):
+    """The curve's link (L and ``free`` rings without crossings) against the
+    reference's (``ref``, ``ref_free``) when the two counts differ
+    (2026-12-26).  Different Jones polynomials: 'FAIL'.  Otherwise a free
+    ring may still be entangled: the side with fewer is complicated and
+    simplified again, up to ten times, until the counts agree ('equal').
+    Returns (verdict or None, L, free, ref, ref_free), the diagrams as they
+    were left."""
+    a, b = _jones_class(L, free), _jones_class(ref, ref_free)
+    if a is not None and b is not None and a != b:
+        return 'FAIL', L, free, ref, ref_free
+    L, ref = L.copy(), ref.copy()
+    total, ref_total = len(L.link_components) + free, len(ref.link_components) + ref_free
+    for _r in range(10):
+        side = L if free < ref_free else ref
+        side.backtrack(20)
+        for _s in range(3):
+            side.simplify('global')
+        free, ref_free = _free_rings(L, total), _free_rings(ref, ref_total)
+        if free == ref_free:
+            return 'equal', L, free, ref, ref_free
+    return None, L, free, ref, ref_free
+
+
 def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, ref_hyp=True,
-                            ref_trivial=False, ref_ncomp=None, jones=None):
+                            ref_trivial=False, ref_ncomp=None, jones=None, ref=None):
     """``jones`` (1.1, a given realisation only): a function L -> (verdict,
     text) from ``_jones_checker``, run once on the curve's link where the
-    isometry test says isometric or cannot decide; a verdict False FAILs."""
+    isometry test says isometric or cannot decide; a verdict False FAILs.
+    ``ref`` (2026-12-26): the reference's simplified diagram, whose rings
+    without crossings are not in ``Mref``."""
     rng = np.random.default_rng(seed)
     last = 'no valid projection'
+    fail = None
+    ref_free = 0 if ref is None or ref_trivial else _free_rings(ref, ref_ncomp)
     jres = [None]
 
     def _jones(L):
@@ -1326,6 +1475,8 @@ def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, 
             for _r in range(simplify_rounds):
                 L.simplify('global'); L.simplify('pickup')
             if len(L.crossings) == 0:
+                if not ref_trivial and ref is not None and not _is_positive(Mref):
+                    ref_trivial = _comes_undone(ref)         # 2026-12-26: ask twice
                 if ref_trivial and ref_ncomp == len(comps):
                     # a kinked unknot / unlink code: the DT link is the unlink too
                     return {'status': 'ok',
@@ -1334,6 +1485,41 @@ def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, 
                 return {'status': 'FAIL',
                         'detail': 'curve reduces to an UNLINK; the 3D '
                                   'polyline does not realize the DT link'}
+            # 2026-12-26: a ring not linked with the rest has no crossing left
+            # and no cusp in the exterior; only equal counts can be compared
+            free = _free_rings(L, len(comps))
+            if ref_trivial:
+                # the DT link is the unlink, which has no exterior to compare
+                if ref_ncomp == len(comps) and _comes_undone(L):
+                    return {'status': 'ok',
+                            'detail': 'curve and DT link both reduce to the '
+                                      'unlink of %d component(s)' % len(comps)}
+                last = ("the DT link is the unlink of %d component(s) and the curve's diagram "
+                        "keeps %d crossing(s)" % (ref_ncomp, len(L.crossings)))
+                j = _jones_class(L, free)
+                if j is not None and j != _unlink_class(ref_ncomp):
+                    return {'status': 'FAIL',
+                            'detail': 'curve link is NOT the DT link: %s, whose Jones polynomial '
+                                      "is not the unlink's: a strand passed through another"
+                                      % last}
+                continue
+            if free != ref_free and ref is not None and not (free > ref_free and _is_positive(Mref)):
+                verdict, L, free, small, now = _compare_free_rings(L, free, ref, ref_free)
+                if verdict == 'equal':
+                    if now != ref_free:
+                        ref, ref_free = small, now
+                        Mref, vref = _exterior_and_volume(ref)
+                        vref = 0.0 if abs(vref) < 5e-5 else vref
+                        ref_hyp = _hyperbolic(Mref.copy())
+                else:
+                    last = ('%d ring(s) of the curve and %d of the DT link came free of all '
+                            'crossings' % (free, now))
+                    if verdict == 'FAIL':
+                        return {'status': 'FAIL',
+                                'detail': 'curve link is NOT the DT link: %s, and the Jones '
+                                          'polynomials differ, also up to mirror image and '
+                                          'orientation: a strand passed through another' % last}
+                    continue
             M = L.exterior()
             for _r in range(5):
                 st = M.solution_type()
@@ -1343,10 +1529,13 @@ def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, 
             v = float(M.volume())
             if abs(v) < 5e-5:
                 v = 0.0
+            # hyperbolic structures with different volumes: another link beyond doubt
+            sure = _is_positive(M) and _is_positive(Mref) and abs(v - vref) > 1e-4
             try:
-                iso, keeps = _isometric_keeping_meridians(M, Mref)
+                iso, keeps = (_isometric_keeping_meridians if sure else _repeated_isometry_test)(M, Mref)
             except Exception:
                 iso, keeps = None, None
+            sure = sure or free != ref_free
             if iso is True and keeps is False:
                 # 2026-11-02: the exteriors are isometric, but no isometry
                 # takes meridians to meridians -- another link with the same
@@ -1360,6 +1549,8 @@ def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, 
                 r = {'status': 'ok',
                      'detail': 'curve link isometric to DT link '
                                '(vol %.4f)' % v}
+                if free:
+                    r['detail'] += '; both also have %d ring(s) not linked with the rest' % free
                 if jones is not None:
                     jv, jt = _jones(L)
                     if jv is False:
@@ -1370,10 +1561,13 @@ def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, 
                 # Two non-isometric manifolds can share a volume to the
                 # printed precision, so do not phrase this as "vol A != vol
                 # B" -- with A == B that reads as a contradiction.
-                return {'status': 'FAIL',
-                        'detail': 'curve link is NOT isometric to the DT '
-                                  'link (volumes %.4f vs %.4f): a strand '
-                                  'passed through another' % (v, vref)}
+                fail = fail or {'status': 'FAIL',
+                                'detail': 'curve link is NOT isometric to the DT '
+                                          'link (volumes %.4f vs %.4f): a strand '
+                                          'passed through another' % (v, vref)}
+                if sure:
+                    return fail
+                continue                     # 2026-12-26: another projection first
             if iso is None and 'positive' in st and not ref_hyp:
                 # the curve's exterior is hyperbolic, the DT link's is not
                 # (a torus link, say): they cannot be the same link
@@ -1402,6 +1596,8 @@ def _compare_with_reference(comps, Mref, vref, attempts, simplify_rounds, seed, 
                 if jv is False:
                     return {'status': 'FAIL', 'detail': jt + ' [SnapPy: %s]' % last}
                 last += '; ' + jt
+    if fail is not None:
+        return fail
     if jones is not None and jres[0] is not None and jres[0][1] not in last:
         last += '; ' + jres[0][1]
     return {'status': 'inconclusive', 'detail': last}

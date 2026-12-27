@@ -49,12 +49,12 @@ link (the square knot for the granny's code).  See section 5c.
 
 Do not confuse the in-plane mirror with the other one.  Reflecting THROUGH the
 plane of the paper switches every crossing at once, which negates every DT sign
--- the project's ``_mirror_dt``, and what ``--mirror`` does.  That operation
-always works.  Inverting the flip vector does NOT: on a prime diagram it is the
-in-plane mirror, but on a non-prime one the realisable flip vectors are not
-closed under complementation, so the inverted vector can describe no diagram at
-all (verified on ``DT: [(4,6),(2,)]``, whose only realisable vectors are 001 and
-010, of writhes +3 and -1).
+-- the project's ``_mirror_dt``, and what ``--mirror`` does.  Inverting every bit
+of the flip vector is the in-plane mirror.  Both give the mirror image of the
+link, for every diagram: the complement of a legal vector is always legal
+(``DT: [(4,6),(2,)]`` has the legal vectors 001, 010, 101 and 110).
+spherogram's DT decoder, however, cannot build some legal vectors of kinked
+diagrams (here 101 and 110), which negating the DT signs avoids.
 
 Measured, not assumed: of 20 knots and links taken from spherogram's tables,
 ``DT_code()`` -> ``Link('DT: ...')`` came back with the *opposite* writhe in 9
@@ -95,8 +95,22 @@ multi-list spelling of a bare code (``DT: [(-6,-8)], [(-4,-2)]``,
 ``DT: [6,8],[2,4]``, ``DT: (-6,-8) | (-4,-2)``) still reads as one code;
 anything else there is an ERROR, never ignored: it used to be, and an unread
 vector silently became the normalised reading -- the granny knot for the
-square knot's code.  A label BEFORE the code (``3_1 DT: [(4,6,2)]``) reads as
-it always did.
+square knot's code.  A label before the ``DT:`` header (``3_1 DT: [(4,6,2)]``)
+is skipped.
+
+Codes in the spellings of other tables
+--------------------------------------
+KnotInfo, LinkInfo and the Knot Atlas write lists with braces:
+``{{6, 8}, {10, 2, 4}}``, ``DTCode[{6, 8}, {10, 2, 4}]``,
+``GaussCode[{1, -2}, {2, -1}]``.  Braces are read as brackets, and every inner
+list is a component, as in ``[[1,-2],[2,-1]]`` or ``[1,-2] | [2,-1]``.
+Without inner lists, ``|``, ``;`` and ``:`` separate the components.
+``{3, {1,-2,1,-2}}`` is a braid word after its number of strands, ``s1 s2^-1``
+one written with its generators, and groups of four edge labels are a PD code.
+
+A text that is neither a known name nor a list of numbers is refused
+(``3_1#3_1``, ``m004``, ``4_1 mirror``, ``12n_242``): the numbers in it are not
+a braid word.  So is anything but a ``# comment`` behind a code.
 
 Flip vectors are not free.  A vector typed in the input (or given with
 ``--flips``) is checked when it is read, with ``check_flips`` -- one bit per
@@ -415,6 +429,47 @@ VERSION = "1.3"
 #      output with its own tool bar and a footer with Convert / Stop.  Fix: Quit
 #      and the close box stop a conversion still running (its subprocess kept
 #      running unseen -- a SnapPy table scan for minutes).  Conversions unchanged.
+# (2026-12-26) still 1.3: input that was read as something else without a word.
+#      * A diagram read from a PD code, a braid word or a name keeps
+#      spherogram's own DT code + flip vector.  link_to_dt "repaired" the pair
+#      where spherogram's DECODER cannot build it (some legal vectors of
+#      kinked diagrams), testing only the writhe and the component count, so a
+#      kinked PD code of writhe 0 could come back as its MIRROR IMAGE under
+#      "[chirality] determined".  The pair itself was never wrong: checked
+#      crossing by crossing (_export_fault) on 100 000 random diagrams, kinked,
+#      composite and split.  Where the decoder refuses it, the code of the same
+#      diagram seen from behind the page is given (_diagram_of_link: the same
+#      oriented link, and the code printed before wherever that was right);
+#      where it refuses both, the diagram keeps its Link
+#      (Diagram.source_link), from which pd, braid, name, isosig and the
+#      invariants are made.
+#      * Lists keep their components in every bracket style (_fold_braces,
+#      _component_chunks): '{{6, 8}, {10, 2, 4}}', '[[1,-2],[2,-1]]' and
+#      'GaussCode[{..},{..}]' were read as knots, and the program's own gauss
+#      output of a link, '[1,-2] | [2,-1]', was refused.  '{3, {1,-2,1,-2}}' is
+#      a braid word on 3 strands (the 3 was read as a generator), 's1 s2^-1' is
+#      1, -2 (it was 1, 2, -1), and a plain list of groups of four edge labels
+#      is detected as a PD code (it was an error).  In braces the numbers may
+#      be separated by spaces; '|', ';', ':' or a line break without a comma
+#      separates components inside the only pair of brackets, and a [note] says
+#      how such a line break was read.  A comment or a comma behind
+#      'BR[3,{..}]' no longer turns the 3 into a generator.  Compact codes with
+#      + - O U in them are detected ('1dbKbIhmUqYgik+a' was read as a braid).
+#      * --simplify says when a component came free of all crossings and is
+#      missing from the codes; it called the result the same link.
+#      * Names this program does not know ('3_1#3_1', 'm004', '4_1 mirror',
+#      '4-1') and words behind a code ('[1,1,1] mirror') are errors; the numbers
+#      in them were read as a braid word, and the words were ignored.  So are
+#      numbers that are no code ('Crossing number: 4', 'Torus knot (3,5)') and
+#      several lists that form none ('[4,6,2] [4,6,8,2]', a PD code with a
+#      mistyped label), which were strung together to a braid word.
+#      * '# comments' are removed before anything is read (_drop_comments): a
+#      comment with the word 'braid' turned a DT code into a braid word, and one
+#      with 'KnotInfo 3_1' into a Gauss code.  A PD code's Loop[...] terms are
+#      mentioned in a note.
+#      * Corrected text: the complement of a legal flip vector is always legal
+#      (it is the in-plane mirror), for non-prime diagrams too.
+#      Self-test: _selftest_spellings, _selftest_exact_links.
 # (2026-10-21) 1.3: SnapPy-table lookup merged from find_link
 #      (the user's decision: "find_link is also a dt_converter" -- it converts
 #      a DT code to entries of SnapPy's Rolfsen and Hoste-Thistlethwaite
@@ -1143,6 +1198,13 @@ def _fold_scripts(text):
     out, i, n = [], 0, len(text)
     while i < n:
         ch = text[i]
+        if ch == "\u207b" and i + 1 < n and text[i + 1] in _SUPERSCRIPTS:
+            out.append("^-")                      # an exponent such as -1
+            i += 1
+            while i < n and text[i] in _SUPERSCRIPTS:
+                out.append(str(_SUPERSCRIPTS.index(text[i])))
+                i += 1
+            continue
         if ch in _SUPERSCRIPTS:
             table, marker = _SUPERSCRIPTS, "^"
         elif ch in _SUBSCRIPTS:
@@ -1158,9 +1220,230 @@ def _fold_scripts(text):
     return "".join(out)
 
 
+# A '# comment' runs from a '#' that starts a line, or follows white space or a
+# closing bracket, to the end of the line.
+_COMMENT = re.compile(r"(?:^|(?<=[\s\])}]))#[^\n]*", re.M)
+_NAME_START = re.compile(r"\s*[m-]?\s*\(?\s*(?:\d+\s*[_^]\s*\{?\d|[KL]?\d+[an]_?\d)",
+                         re.I)
+
+
+def _drop_comments(text):
+    """``text`` without its '# comments', so that no word or number in them is
+    read.  '3_1#3_1' holds none, and in '3_1 # 4_1' the '#' joins two names."""
+    head, _sign, rest = text.partition("#")
+    if not rest or (_NAME_RE.match(head) and _NAME_START.match(rest)):
+        return text
+    return re.sub(r"\n(?:[^\S\n]*\n)+", "\n",
+                  _COMMENT.sub("", text)).strip() or text
+
+
+def _rows_in(text, lines=True):
+    """The parts of ``text`` between '|', ';' and ':' and, with ``lines``,
+    between line breaks; a comma beside a line break says that the row goes on
+    in the next line."""
+    text = (re.sub(r",[^\S\n]*\n\s*|\n\s*,", ", ", text) if lines
+            else text.replace("\n", " "))
+    return [r for r in re.split(r"[|;:\n]+", text) if re.search(r"\d", r)]
+
+
+def _one_list(text):
+    """True when all the numbers of ``text`` stand in ONE pair of brackets:
+    a line break in it can then be the end of a component."""
+    return (len(re.findall(r"[\[({]", text)) == 1
+            and not re.search(r"\d", re.sub(r"[\[({][^\[\](){}]*[\])}]?", "",
+                                            text)))
+
+
+def _fold_braces(text):
+    """Write a list in braces with square brackets and commas, so that
+    '{{6, 8}, {10, 2, 4}}' -- the spelling of KnotInfo, LinkInfo and the Knot
+    Atlas -- is read as '[[6, 8], [10, 2, 4]]' and keeps its components, as do
+    '{6 8 | 10 2 4}' and '{6 8} {10 2 4}'.  The braces of a name
+    ('6^{2}_{3}', 'L6a1{1}') and of a comment are left alone."""
+    code, hash_sign, comment = text.partition("#")
+    if "{" not in code or re.search(r"(?:[_^]|[A-Za-z]\d+)\s*\{", code):
+        return text
+    lines = _one_list(code)
+
+    def rewrite(m):
+        if re.search(r"[^\s\d,+|;:-]", m.group(1)):
+            return "[%s]" % m.group(1)
+        rows = [", ".join(str(x) for x in _ints_in(r))
+                for r in _rows_in(m.group(1), lines)]
+        return ("[%s]" % "".join(rows) if len(rows) < 2 else
+                "[%s]" % ", ".join("[%s]" % r for r in rows))
+    code = re.sub(r"\{([^\[\](){}]*)\}", rewrite, code)
+    code = code.replace("{", "[").replace("}", "]")
+    code = re.sub(r"\]\s*[|;:]?\s*(?=\[)", "], ", code)
+    return re.sub(r"(?<=[\])])[\s,;.]+$", " " if hash_sign else "",
+                  code) + hash_sign + comment
+
+
 def _ints_in(text):
     """Every signed integer in a string, in order."""
     return [int(m) for m in re.findall(r"[-+]?\d+", text)]
+
+
+# Words in front of a list ('trefoil: [4, 6, 2]').  They must hold no digit and
+# end before the first number, so 'm004', '3_1' and '4_1 mirror' are no label.
+_LIST_LABEL = re.compile(
+    r"\s*[^\W\d_][^\d\[\](){}|;#_^]*?(?:(?:[:=]\s*|\s+)(?=[+\-\d\[({])"
+    r"|[:=]\s*(?=\\?(?:sigma|\u03c3|s)_?\{?\d))", re.I)
+_MIRROR_WORD = re.compile(r"mirror|reflect|revers|invers", re.I)
+
+
+def _code_part(text):
+    """``text`` without a label in front of the code, a '# comment' behind it
+    and the punctuation at its end."""
+    label = _LIST_LABEL.match(text)
+    if label and not _MIRROR_WORD.search(label.group(0)):
+        text = text[label.end():]
+    head, hash_sign, _comment = text.partition("#")
+    if hash_sign and re.search(r"\d", head):
+        text = head
+    return re.sub(r"[\s,;.]+$", "", text)
+
+
+def _line_break_note(text, fmt_id, ncomp):
+    """What to say when a line of the only list ends without a comma: such a
+    line can be the end of a component or a wrapped line.  None otherwise."""
+    code = _code_part(text)
+    if (not fmt_id.startswith(("dt", "gauss")) or not _one_list(code)
+            or not re.search(r"[\dA-Za-z+-][^\S\n]*\n\s*[-+\dOUou]", code)):
+        return None
+    return ("the line break inside the brackets was read as %s; to be sure, "
+            "write | between components and put each component on one line"
+            % ("a space" if ncomp == 1 else "the end of a component"))
+
+
+def _plain_numbers(text):
+    """The number list in ``text`` (_code_part), or None when letters, the
+    signs of a name or a fraction (_ ^ # * /) or a decimal number are left.
+    Such a text is a name or a sentence, and the numbers in it are no code:
+    '3_1#3_1' is not the braid word 3, 1, 3, 1."""
+    text = _code_part(text)
+    return (None if re.search(r"[^\W\d]|[_^#*/]"
+                              r"|(?<![\d.])\d+\.\d+(?![\d.])", text) else text)
+
+
+def _says_something_else(text):
+    """True for a label that makes its numbers no code: 'Crossing number: 4',
+    'Torus knot (3,5)', 'Conway notation: [2 2]'; and for '4-1' or a date."""
+    label = _LIST_LABEL.match(text)
+    label = label.group(0).lower() if label else ""
+    count = len(_ints_in(_code_part(text)))
+    return bool(re.fullmatch(r"\s*\d+(?:-\d+)+\s*", text)
+                or count == 1 and re.search(
+                    r"\b(?:number|index|unlink|volume|genus|signature"
+                    r"|determinant)\b", label)
+                or count == 2 and "torus" in label
+                or re.search(r"\bconway\s+(?:notation|symbol)\b", label))
+
+
+def _component_chunks(text, what="code"):
+    """The parts of ``text`` that hold one component each.
+
+    Every innermost pair of brackets is a component, as in '[[1,-2],[2,-1]]'
+    and '[1,-2] | [2,-1]'.  '|', ';' and ':' separate components as well, inside
+    a pair of brackets too, and so does a line break outside them or in the
+    only pair of brackets there is (_rows_in)."""
+    flat = re.sub(r"[({]", "[", re.sub(r"[)}]", "]", text))
+    groups = [g for g in re.findall(r"\[([^\[\]]*)\]", flat)
+              if re.search(r"\d", g)]
+    if not groups:
+        chunks = re.split(r"[|;:\n]+", flat)
+    else:
+        outside = re.sub(r"\[[^\[\]]*\]", " ", flat)
+        if re.search(r"\d", outside):
+            raise ConversionError(
+                "could not read %r: there are numbers outside the brackets of "
+                "the components (check the brackets)" % text.strip()[:80])
+        lines = len(groups) == 1 and flat.count("[") == 1
+        chunks = [c for g in groups for c in _rows_in(g, lines)]
+    chunks = [c for c in chunks if re.search(r"\d", c)]
+    if not chunks:
+        raise ConversionError("could not read any integers from %r as a %s"
+                              % (text.strip()[:60], what))
+    return chunks
+
+
+def _not_a_code(text, what=None):
+    """The error for a text with numbers that is neither a code nor a name
+    this program knows (``what`` = the notation it was to be read as)."""
+    low = text.lower()
+    hints = []
+    knotinfo = re.search(r"\b(\d+)([an])_?(\d+)\b", low)
+    linkinfo = re.search(r"\b(l\d+[an]\d+)\s*\{", low)
+    if "#" in text:
+        hints.append("Connected sums are not in the tables of links; give the "
+                     "DT code of a diagram of the connected sum with its flip "
+                     "vector.")
+    if re.search(r"mirror|reflect", low) or re.search(r"\d\s*[*!]", text):
+        hints.append("For a mirror image, give the name or the code alone and "
+                     "add --mirror.")
+    if knotinfo:
+        hints.append("The name %s is written K%s%s%s here."
+                     % ((knotinfo.group(0),) + knotinfo.groups()))
+    if re.fullmatch(r"\s*\d+-\d+\s*", text):
+        hints.append("The name %s is written %s here."
+                     % (text.strip(), text.strip().replace("-", "_")))
+    if "torus" in low:
+        hints.append("A torus knot or link is written T(3,5).")
+    if "conway" in low:
+        hints.append("Conway's notation is not read.")
+    if linkinfo:
+        name = linkinfo.group(1)
+        hints.append("Write %s without the braces, which only give the "
+                     "directions of the components."
+                     % (name[0].upper() + name[1:]))
+    if re.search(r"\b(?:[msvt]\d{3,}|o(?:9|oct|tet|cube|dode|icocld)\d*_\d+)\b",
+                 low):
+        hints.append("Names from SnapPy's census of manifolds are not read, "
+                     "because a manifold does not determine a link diagram.")
+    hints = "".join(" " + h for h in hints)
+    if what is not None:
+        return ConversionError(
+            "could not read %r as a %s, because it contains more than a list "
+            "of numbers.%s" % (text.strip()[:60], what, hints))
+    return ConversionError(
+        "%r is not a name that this program knows, and it contains more than "
+        "a list of numbers, so it was not read as a code. Known names look "
+        "like 3_1, 6^2_3, K10a3, L6a1 or T(3,5).%s A code has to be given "
+        "alone; --from sets its notation." % (text.strip()[:60], hints))
+
+
+def _looks_like_pd(quads):
+    """True when groups of four labels can be a PD code: every label occurs
+    twice, and the labels run consecutively along every component (opposite
+    labels at a crossing are neighbours).  An unsigned Gauss code such as
+    [[1,2,3,4],[1,2,3,4]] is not taken for one, nor is a single group:
+    [1,1,2,2] is rather a braid word."""
+    flat = [x for q in quads for x in q]
+    if (len(quads) < 2 or any(len(q) != 4 for q in quads) or min(flat) < 0
+            or any(flat.count(x) != 2 for x in set(flat))):
+        return False
+    beside = {}
+    for a, b, c, d in quads:
+        for x, y in ((a, c), (b, d)):
+            beside.setdefault(x, []).append(y)
+            beside.setdefault(y, []).append(x)
+    seen = set()
+    for start in sorted(beside):
+        if start in seen:
+            continue
+        ring, todo = {start}, [start]
+        while todo:
+            for y in beside[todo.pop()]:
+                if y not in ring:
+                    ring.add(y)
+                    todo.append(y)
+        seen |= ring
+        low, high = min(ring), max(ring)
+        if high - low + 1 != len(ring) or any(
+                abs(x - y) > 1 and {x, y} != {low, high}
+                for x in ring for y in beside[x]):
+            return False
+    return True
 
 
 def _literal_list(text):
@@ -1608,6 +1891,10 @@ class Diagram(object):
         self.source = source
         self.notes = list(notes or ())
         self._link = None
+        # the spherogram Link this diagram was read from (a PD code, braid word
+        # or name), used only where spherogram's DT decoder refuses the
+        # diagram's legal flip vector (some kinked diagrams)
+        self.source_link = None
 
     # -- basic shape ------------------------------------------------------- #
     @property
@@ -1631,8 +1918,21 @@ class Diagram(object):
         """The spherogram Link for this diagram.  Also the realisability test:
         a well-formed but unrealisable DT code fails here, not silently."""
         if self._link is None:
-            self._link = dt_to_link(self.comps, self.flips)
+            self._link = self.fresh_link()
         return self._link
+
+    def fresh_link(self):
+        """A new spherogram Link of this diagram, free to be changed: built from
+        the DT code and flip vector, or -- where spherogram's decoder refuses a
+        legal vector -- a copy of the Link the diagram was read from."""
+        try:
+            return dt_to_link(self.comps, self.flips)
+        except EmbeddingTimeout:
+            raise
+        except ConversionError:
+            if self.source_link is None:
+                raise
+            return self.source_link.copy()
 
     def with_flips_resolved(self):
         """Return a Diagram whose flip vector is filled in.
@@ -1882,6 +2182,11 @@ class Diagram(object):
             if hasattr(self, attr):
                 setattr(out, attr, getattr(self, attr))
         out._mirrored = not getattr(self, "_mirrored", False)
+        if self.source_link is not None:
+            out.source_link = self.source_link.mirror()
+            for c in out.source_link.crossings:     # left empty by mirror(),
+                c.directions = {(0, 2), (3, 1) if c.sign == 1 else (1, 3)}
+            # and braid_word() needs them
         if self.flips is None:
             out.note("--mirror: every DT sign is negated, but the chirality is "
                      "unresolved, so which mirror image either code is cannot "
@@ -2077,24 +2382,49 @@ def fmt_gauss_ext(gauss, handedness):
     return " | ".join("".join(one(x) for x in row) for row in gauss)
 
 
+def _could_be_components(rows):
+    """Can these rows of crossing ids be the components of one diagram?  Every
+    component makes an even number of visits, and two components cross each
+    other an even number of times."""
+    return all(len(r) % 2 == 0 for r in rows) and all(
+        sum(x in b for x in a) % 2 == 0
+        for i, a in enumerate(rows) for b in rows[i + 1:])
+
+
 def parse_gauss_text(text):
     """Parse any of the Gauss spellings this tool prints, plus the common ones
     it does not: 'O1U2O3U1O2U3', 'O1+U2-...', '[1,-2,3,-1,2,-3]',
     '1 -2 3 -1 2 -3', 'GaussCode[1,-2,3,-1,2,-3]'.  Components may be separated
-    by '|', ';', a newline, or nested brackets.
+    by '|', ';', ':' or a newline, or written as lists of their own, with or
+    without brackets around them all: '[1,-2] | [2,-1]', '[[1,-2],[2,-1]]',
+    'GaussCode[{1,-2},{2,-1}]'.
 
     Returns (gauss, handedness) where handedness maps crossing id -> +-1 for an
     extended code, and is {} otherwise."""
-    text = normalise_text(text).strip()
-    text = re.sub(r"^\s*(?:Gauss(?:Code)?|GC)\s*[:\[]?", "", text, flags=re.I)
-    text = text.strip().rstrip("]")
+    text = _drop_comments(normalise_text(text).strip())
+    text = re.sub(r"^\s*(?:Gauss(?:\s*code)?|GC)\s*[:=]?\s*", "", text,
+                  flags=re.I)
 
     # O/U spelling, optionally extended with a trailing handedness sign.
     if re.search(r"[OUou]\s*\d", text):
         rows, handed = [], {}
-        for chunk in re.split(r"[|;\n]+", text):
-            if not chunk.strip():
-                continue
+        left = re.sub(r"[OUou]\s*\d+", "", text[re.search(
+            r"[OUou]\s*\d", text).start():])
+        if re.search(r"[^\W\d]", left):
+            raise ConversionError(
+                "could not read %r: there is more than O and U visits in it "
+                "(give the code alone; for the mirror image add --mirror)"
+                % text.strip()[:80])
+        chunks = _component_chunks(text, "Gauss code")
+        for chunk in chunks:
+            parts = [_ints_in(re.sub(r"(\d)\s*[+-]", r"\1 ", part))
+                     for part in chunk.split(",") if re.search(r"\d", part)]
+            if (sum(len(part) > 1 for part in parts) > 1
+                    and _could_be_components(parts)):
+                raise ConversionError(
+                    "could not tell whether the commas in %r separate "
+                    "components; write | between components, as in "
+                    "'O1U2 | O2U1'" % chunk.strip()[:80])
             row = []
             for m in re.finditer(r"([OUou])\s*(\d+)\s*([+-])?", chunk):
                 ou, num, sgn = m.group(1), int(m.group(2)), m.group(3)
@@ -2120,23 +2450,11 @@ def parse_gauss_text(text):
                                   % text[:60])
         return rows, handed
 
-    # Numeric spelling.  A nested list gives the components directly.
-    if "[" in text:
-        try:
-            raw = _literal_list(text if text.startswith("[") else "[" + text + "]")
-        except ConversionError:
-            raw = None
-        if raw is not None:
-            rows = _as_components(raw, "Gauss code")
-            return [list(r) for r in rows], {}
-    rows = []
-    for chunk in re.split(r"[|;\n]+", text):
-        vals = _ints_in(chunk)
-        if vals:
-            rows.append(vals)
-    if not rows:
-        raise ConversionError("could not read any integers from %r" % text[:60])
-    return rows, {}
+    # Numeric spelling.
+    numbers = _plain_numbers(text)
+    if numbers is None:
+        raise _not_a_code(text, "Gauss code")
+    return [_ints_in(c) for c in _component_chunks(numbers, "Gauss code")], {}
 
 
 # -- the alphabetical (Knotscape / SnapPy) spelling ------------------------- #
@@ -2381,67 +2699,66 @@ def dt_to_link(comps, flips=None):
         raise _decoder_refused(comps, flips, exc, "link")
 
 
+def _export_fault(link, comps, flips):
+    """Why (comps, flips) is not exactly the diagram of this spherogram Link, or
+    None when it is.  Pure Python: one DT component per link component, a legal
+    flip vector (check_flips), and at every crossing the link's own label pair
+    and sign.  The labels and signs determine the vector, so a pair that passes
+    is the diagram itself, not a mirror image or another reading of its code."""
+    if sum(1 for c in comps if c) != len(link.link_components):
+        return ("%d component(s) for a link of %d"
+                % (sum(1 for c in comps if c), len(link.link_components)))
+    try:
+        check_flips(comps, flips)
+    except ValueError as exc:
+        return str(exc)
+    flat = [x for c in comps for x in c]
+    signs = flips_crossing_signs(comps, flips)
+    for crossing in link.crossings:
+        odd, even = (int(v) for v in crossing.DT_info()[:2])
+        k = (odd - 1) // 2
+        if flat[k] != even or signs[k] != int(crossing.sign):
+            return "the crossing with labels %d and %d differs" % (odd, abs(even))
+    return None
+
+
 def link_to_dt(link):
     """(comps, flips) for a spherogram Link, chirality included -- and CHECKED.
 
-    spherogram can emit a DT code it cannot read back.  Measured on the split
-    diagram ``PD[X[3,1,4,6], X[1,5,2,4], X[5,3,6,2], X[8,8,7,7]]`` -- a trefoil
-    beside a kinked unknot, writhe 4: ``DT_code(flips=True)`` returns
-    ``[(-4,-6,-2), (-8,)]`` with flips ``1101``, and of that code's 16 flip
-    vectors only ``1100`` and ``0010`` are realisable, giving writhes 2 and -4.
-    So the emitted pair is not merely a different spelling; it does not describe
-    the link at all.
-
-    The pair is therefore verified against the source link, and if it fails, the
-    few candidates that could describe the same diagram are tried: the code and
-    its sign-negation, each with the given flips, the inverted flips, and none
-    (spherogram's own normalisation).  A candidate is accepted only when it
-    rebuilds AND matches the source's writhe and component count.  If none does,
-    the caller gets a ConversionError saying what actually went wrong instead of
-    a code that fails confusingly further downstream."""
+    spherogram's ``DT_code(flips=True)`` labels the link's own crossings, so
+    the pair describes this very diagram; _export_fault confirms it crossing
+    by crossing.  spherogram's DECODER cannot always read such a pair back: it
+    refuses some legal vectors of kinked diagrams, e.g. the one of the split
+    diagram ``PD[X[3,1,4,6], X[1,5,2,4], X[5,3,6,2], X[8,8,7,7]]``.  Never
+    replace the pair by another reading of the code that the decoder can build:
+    the writhe and the component count do not tell such a reading apart from
+    the MIRROR IMAGE of a diagram of writhe 0.  A diagram read from a Link
+    keeps that Link instead, for the notations that need one (see
+    Diagram.source_link)."""
     dt, flips = link.DT_code(flips=True)
-    comps = [tuple(c) for c in dt]
+    comps = [tuple(int(x) for x in c) for c in dt]
     flips = [bool(f) for f in flips]
-    want_writhe = link.writhe()
-    want_comps = len(link.link_components)
-
-    def _works(candidate_comps, candidate_flips):
-        try:
-            rebuilt = dt_to_link(candidate_comps, candidate_flips)
-        except ConversionError:
-            return None
-        if (rebuilt.writhe() != want_writhe
-                or len(rebuilt.link_components) != want_comps):
-            return None
-        if candidate_flips is not None:
-            return list(candidate_flips)
-        return [bool(f) for f in _codec(candidate_comps, None).flips]
-
-    negated = [tuple(-x for x in c) for c in comps]
-    for cand_comps in (comps, negated):
-        for cand_flips in (flips, [not f for f in flips], None):
-            got = _works(cand_comps, cand_flips)
-            if got is not None:
-                return [tuple(c) for c in cand_comps], got
-    raise ConversionError(
-        "spherogram emitted a DT code for this diagram that it cannot read back "
-        "(%s with flips %s, for a %d-crossing %d-component diagram of writhe "
-        "%d), and no sign or flip variant of it rebuilds the same diagram. This "
-        "happens on split diagrams with a one-crossing component. The DT code "
-        "is simply not able to express this diagram; the PD code can."
-        % (comps, "".join("1" if f else "0" for f in flips),
-           len(comps and [x for c in comps for x in c]), want_comps,
-           want_writhe))
+    if not flips:
+        raise ConversionError("the diagram has no crossings, so it has no DT "
+                              "code")
+    fault = _export_fault(link, comps, flips)
+    if fault is not None:
+        raise ConversionError(
+            "spherogram emitted the DT code %s with flips %s for this "
+            "%d-crossing diagram, but that is not the diagram (%s)"
+            % (fmt_dt(comps), _flip_str(flips), len(flips), fault))
+    return comps, flips
 
 
-def dt_to_pd(comps, flips, min_index=1):
+def dt_to_pd(comps, flips, min_index=1, link=None):
     """The planar diagram code, as a list of 4-tuples.
 
     Emitted 1-based by default, the KnotTheory convention.  Each tuple lists the
     four edges at a crossing anticlockwise, starting from the incoming
     under-strand.  A PD code pins the chirality down, so this is faithful --
     provided the flip vector was known (otherwise the chirality is spherogram's
-    normalisation and the report says so)."""
+    normalisation and the report says so).  ``link``: the diagram's own Link,
+    when the caller has it (Diagram.fresh_link)."""
     _need_spherogram("PD codes")
     # Via the Link, NOT DTcodec.PD_code(): the two disagree on where each
     # tuple starts, and DTcodec's rotation loses the chirality on a crossing
@@ -2450,7 +2767,8 @@ def dt_to_pd(comps, flips, min_index=1):
     # gives [(2,2,1,1), (4,4,3,3)], which reads back with writhe +2, while
     # Link.PD_code(min_strand_index=1) gives [(1,2,2,1), (3,4,4,3)], which
     # reads back correctly.
-    link = dt_to_link(comps, flips)
+    if link is None:
+        link = dt_to_link(comps, flips)
     try:
         pd = link.PD_code(min_strand_index=min_index)
     except Exception as exc:                                     # noqa: BLE001
@@ -2462,10 +2780,13 @@ def dt_to_pd(comps, flips, min_index=1):
 def parse_pd_text(text):
     """Parse a PD code in any of the usual spellings:
     'PD[X[1,4,2,5],X[3,6,4,1],...]', '[(1,4,2,5),(3,6,4,1)]',
-    'X[1,4,2,5] X[3,6,4,1]', or 12 bare integers in groups of four."""
-    text = normalise_text(text).strip()
+    'X[1,4,2,5] X[3,6,4,1]', '1 4 2 5 | 3 6 4 1', or 12 bare integers in groups
+    of four."""
+    text = _fold_braces(normalise_text(text).strip())
     groups = re.findall(r"[Xx]\s*\[([^\]]*)\]", text)
     if groups:
+        if _MIRROR_WORD.search(text.split("#")[0]):
+            raise _not_a_code(text, "PD code")
         pd = []
         for g in groups:
             vals = _ints_in(g)
@@ -2474,22 +2795,15 @@ def parse_pd_text(text):
                                       "%d in 'X[%s]'" % (len(vals), g.strip()))
             pd.append(tuple(vals))
         return pd
-    # Strip exactly ONE trailing ']' and only when a 'PD[' prefix was actually
-    # consumed.  rstrip("]") ate the closing bracket of a bare
-    # '[(1,4,2,5),(3,6,4,1)]', making every bracketed pd input unparseable, and
-    # ate both of 'PD[[1,4,2,5],...]'.
-    body, n_sub = re.subn(r"^\s*PD\s*[:\[]?", "", text, flags=re.I)
-    body = body.strip()
-    if n_sub and body.endswith("]") and body.count("]") > body.count("["):
-        body = body[:-1].strip()
+    body = re.sub(r"^\s*PD(?:\s*code)?\s*[:=]?\s*", "", text, flags=re.I)
+    numbers = _plain_numbers(body)
+    if numbers is None:
+        raise _not_a_code(text, "PD code")
+    body = numbers
+    pd = []
     if "[" in body or "(" in body:
-        raw = _literal_list(body if body.lstrip().startswith(("[", "("))
-                            else "[" + body + "]")
-        if isinstance(raw, (list, tuple)) and raw and all(
-                isinstance(x, int) for x in raw):
-            raw = [raw]
-        pd = _as_components(raw, "PD code")
-    else:
+        pd = [tuple(_ints_in(c)) for c in _component_chunks(body, "PD code")]
+    if len(pd) < 2:                             # no groups: count off fours
         vals = _ints_in(body)
         if not vals or len(vals) % 4:
             raise ConversionError(
@@ -2503,8 +2817,8 @@ def parse_pd_text(text):
     return pd
 
 
-def pd_to_dt(pd):
-    """(comps, flips) from a PD code.  Accepts 0-based and 1-based labelling."""
+def pd_to_link(pd):
+    """The spherogram Link of a PD code.  Accepts 0-based and 1-based labelling."""
     sg = _need_spherogram("reading PD codes")
     try:
         link = sg.Link([tuple(int(x) for x in t) for t in pd])
@@ -2514,34 +2828,91 @@ def pd_to_dt(pd):
             "at a crossing must be the edges anticlockwise from the incoming "
             "under-strand, and every edge label must appear exactly twice."
             % (type(exc).__name__, str(exc)[:160]))
-    return link_to_dt(link)
+    return link
 
 
-def dt_to_braid(comps, flips):
+def pd_to_dt(pd):
+    """(comps, flips) from a PD code.  Accepts 0-based and 1-based labelling."""
+    return link_to_dt(pd_to_link(pd))
+
+
+def dt_to_braid(comps, flips, link=None):
     """A braid word whose closure is this link.
 
     NOT minimal and not canonical: spherogram's braid_word() can return more
     letters than the diagram has crossings (L6a5: 6 crossings, 14 letters).  The
-    link type and the chirality are right; the diagram is a different one."""
+    link type and the chirality are right; the diagram is a different one.
+    ``link`` as in dt_to_pd."""
     _need_spherogram("braid words")
-    link = dt_to_link(comps, flips)
+    if link is None:
+        link = dt_to_link(comps, flips)
     try:
-        word = link.braid_word()
+        return [int(x) for x in link.braid_word()]
     except Exception as exc:                                     # noqa: BLE001
-        raise ConversionError("spherogram could not find a braid word (%s: %s)"
-                              % (type(exc).__name__, str(exc)[:160]))
-    return [int(x) for x in word]
+        try:       # the same link seen from behind the page: another diagram
+            twin = dt_to_link([tuple(-x for x in c) for c in comps],
+                              [not f for f in flips])
+            return [int(x) for x in twin.braid_word()]
+        except Exception:                                        # noqa: BLE001
+            raise ConversionError(
+                "spherogram could not find a braid word (%s: %s)"
+                % (type(exc).__name__, str(exc)[:160]))
+
+
+# The generators written with a letter: 's1 s2^-1', 'sigma_1 sigma_2^{-1}'.
+_SIGMA = (r"(?:sigma|\u03c3|s)_?\{?(\d+)\}?"
+          r"(?:\s*\^\s*\{?\s*([+-]?\d+)\s*\}?)?")
+_SIGMA_WORD = re.compile(r"(?:%s[\s,*.\u00b7]*)+" % _SIGMA, re.I)
+_BR = r"BR(?=\s*(?:[:=\[({+\d-]|%s))" % _SIGMA        # the header of a braid
+
+
+def _sigma_word(text):
+    """The braid word of 's1 s2^-1 s1 s2^-1' as [1, -2, 1, -2], or None when
+    ``text`` is no such word (_code_part of it).  A single 's776' is a manifold
+    in SnapPy's census, not a generator."""
+    text = _code_part(text.replace("\\", "")).strip()
+    if (not _SIGMA_WORD.fullmatch(text)
+            or re.fullmatch(r"s\d{3,}", text, re.I)
+            or re.search(r"s_?\{?\d", text) and re.search(r"S_?\{?\d", text)):
+        return None                     # s1 S2: S2 may be meant as an inverse
+    word = []
+    for gen, power in re.findall(_SIGMA, text, re.I):
+        power = int(power) if power else 1
+        if len(word) + abs(power) > 10000:
+            raise ConversionError("the braid word has more than 10000 letters")
+        word += [int(gen) if power > 0 else -int(gen)] * abs(power)
+    return word
+
+
+def _strands_and_word(text):
+    """(strands, word) of '{3, {1, -2, 1, -2}}', the number of strands and the
+    braid word, or None.  A word that needs more strands is _braid_to_link's
+    error."""
+    text = _code_part(text)
+    m = re.fullmatch(r"\s*\[\s*(\d+)\s*,\s*\[([\s\d,+-]*)\]\s*\]\s*",
+                     re.sub(r"[({]", "[", re.sub(r"[)}]", "]", text)))
+    word = _ints_in(m.group(2)) if m else []
+    return (int(m.group(1)), word) if word else None
 
 
 def parse_braid_text(text):
-    """Parse a braid word: '[-1,-1,-1]', '-1 -1 -1', 'BR[2,{-1,-1,-1}]'.
+    """Parse a braid word: '[-1,-1,-1]', '-1 -1 -1', 'BR[2,{-1,-1,-1}]',
+    '{2, {-1,-1,-1}}', 's1^-1 s1^-1 s1^-1'.
     Returns (word, declared_strands-or-None)."""
-    text = normalise_text(text).strip()
-    m = re.match(r"^\s*BR\s*\[\s*(\d+)\s*,\s*\{([^}]*)\}\s*\]\s*$", text, re.I)
-    if m:
-        return _ints_in(m.group(2)), int(m.group(1))
-    body = re.sub(r"^\s*(?:BR|Braid(?:Word)?)\s*[:\[]?", "", text, flags=re.I)
-    word = _ints_in(body)
+    text = _fold_braces(normalise_text(text).strip())
+    text = _drop_comments(text)
+    body = re.sub(r"^\s*(?:Link\s*\(\s*braid_closure|Braid(?:\s*(?:word"
+                  r"|notation|representative))?|%s)\s*[:=]?\s*" % _BR, "", text,
+                  flags=re.I)
+    nested = _strands_and_word(body)
+    if nested:
+        return nested[1], nested[0]
+    word = _sigma_word(body)
+    if word is None:
+        numbers = _plain_numbers(body)
+        if numbers is None:
+            raise _not_a_code(text, "braid word")
+        word = _ints_in(numbers)
     if not word:
         raise ConversionError("could not read any braid generators from %r"
                               % text[:60])
@@ -2551,8 +2922,8 @@ def parse_braid_text(text):
     return word, None
 
 
-def braid_to_dt(word, strands=None):
-    """(comps, flips, notes) from a braid word, via its closure."""
+def _braid_to_link(word, strands=None):
+    """(Link, notes) of a braid word's closure."""
     sg = _need_spherogram("braid words")
     if not word:
         raise ConversionError(
@@ -2580,19 +2951,32 @@ def braid_to_dt(word, strands=None):
     if not link.crossings:
         raise ConversionError("that braid closes to a crossingless diagram, "
                               "which has no DT code")
+    return link, notes
+
+
+def braid_to_dt(word, strands=None):
+    """(comps, flips, notes) from a braid word, via its closure."""
+    link, notes = _braid_to_link(word, strands)
     comps, flips = link_to_dt(link)
+    _note_split_strands(word, strands, comps, notes)
+    return comps, flips, notes
+
+
+def _note_split_strands(word, strands, comps, notes):
+    """Add to ``notes`` the split unknots a braid closure's DT code leaves out."""
     # The closure of a braid on N strands has one component per cycle of the
     # permutation the word induces.  spherogram drops the strands the word never
     # touches, so a word like '462' (sigma_462, 463 strands) comes back as a
     # 1-component diagram with 461 split unknots silently gone.  A DT code
     # cannot express a crossingless component anyway -- but say so.
     n_strands = strands if strands is not None else max(abs(x) for x in word) + 1
-    perm = list(range(n_strands))
+    used = sorted({i for x in word for i in (abs(x) - 1, abs(x))})
+    perm = {i: i for i in used}
     for gen in word:
         i = abs(gen) - 1
         perm[i], perm[i + 1] = perm[i + 1], perm[i]
-    seen, cycles = set(), 0
-    for start in range(n_strands):
+    seen, cycles = set(), n_strands - len(used)     # the untouched strands
+    for start in used:
         if start in seen:
             continue
         cycles += 1
@@ -2608,7 +2992,6 @@ def braid_to_dt(word, strands=None):
             "express, so they are not represented here"
             % (cycles, len(comps), "carries" if len(comps) == 1 else "carry",
                cycles - len(comps)))
-    return comps, flips, notes
 
 
 def fmt_braid_kt(word):
@@ -2729,9 +3112,9 @@ def canonical_link_name(sg, name):
     return plain, None
 
 
-def name_to_dt(name):
-    """(comps, flips) for a Rolfsen / Alexander-Briggs / Thistlethwaite /
-    census name, or a torus knot 'T(3,5)'.  Returns (comps, flips, notes)."""
+def _name_to_link(name):
+    """(Link, notes) for a Rolfsen / Alexander-Briggs / Thistlethwaite name, or
+    a torus knot 'T(3,5)'."""
     sg = _need_spherogram("looking a name up")
     name = normalise_text(name).strip()
     if name.lower() in ("unknot", "0_1", "unlink"):
@@ -2750,8 +3133,14 @@ def name_to_dt(name):
     if not link.crossings:
         raise ConversionError("%r has a crossingless diagram, so it has no DT "
                               "code" % canonical)
+    return link, ([note] if note else [])
+
+
+def name_to_dt(name):
+    """(comps, flips, notes) for a name (see _name_to_link)."""
+    link, notes = _name_to_link(name)
     comps, flips = link_to_dt(link)
-    return comps, flips, ([note] if note else [])
+    return comps, flips, notes
 
 
 def dt_to_compact(comps, flips):
@@ -3124,12 +3513,13 @@ def _pd_caveat(cache, fid):
 def _emit_pd(d, cache):
     _pd_caveat(cache, "pd")
     return "[" + ", ".join("(" + ", ".join(str(x) for x in t) + ")"
-                           for t in dt_to_pd(d.comps, d.flips)) + "]"
+                           for t in dt_to_pd(d.comps, d.flips,
+                                             link=d.fresh_link())) + "]"
 
 
 def _emit_pd_kt(d, cache):
     _pd_caveat(cache, "pd-kt")
-    pd = dt_to_pd(d.comps, d.flips)
+    pd = dt_to_pd(d.comps, d.flips, link=d.fresh_link())
     return "PD[" + ", ".join("X[%s]" % ", ".join(str(x) for x in t)
                              for t in pd) + "]"
 
@@ -3147,14 +3537,14 @@ def _braid_caveat(d, cache, fid):
 
 def _emit_braid(d, cache):
     if "braid" not in cache:
-        cache["braid"] = dt_to_braid(d.comps, d.flips)
+        cache["braid"] = dt_to_braid(d.comps, d.flips, d.fresh_link())
     _braid_caveat(d, cache, "braid")
     return "[" + ", ".join(str(x) for x in cache["braid"]) + "]"
 
 
 def _emit_braid_kt(d, cache):
     if "braid" not in cache:
-        cache["braid"] = dt_to_braid(d.comps, d.flips)
+        cache["braid"] = dt_to_braid(d.comps, d.flips, d.fresh_link())
     _braid_caveat(d, cache, "braid-kt")
     return fmt_braid_kt(cache["braid"])
 
@@ -3293,10 +3683,17 @@ def _dt_components_from_text(text):
     because ``(-4)`` is not a tuple: evaluating ``[(-4), (-2)]`` gives the flat
     list ``[-4, -2]``, which would read back as one component instead of two.
     Reading the groups textually keeps the Hopf link a two-component link
-    whichever way it was written."""
+    whichever way it was written.  A group can itself hold the components, as
+    in '(6, 8 | 10, 2, 4)' and '([6, 8], [10, 2, 4])'; a line break in it is a
+    space."""
+    text = text.replace("{", "[").replace("}", "]")
     groups = re.findall(r"\(([^()]*)\)", text)
     if groups:
         comps = []
+        if re.search(r"[|;:\[]", " ".join(groups)):
+            groups = [c for g in groups for c in (
+                _component_chunks(g, "DT code") if "[" in g
+                else _rows_in(g, lines=False))]
         for g in groups:
             vals = _ints_in(g)
             if not vals:
@@ -3304,8 +3701,16 @@ def _dt_components_from_text(text):
             comps.append(tuple(vals))
         return comps
     if "[" in text:
-        return _as_components(_literal_list(text), "DT code")
-    rows = [_ints_in(c) for c in re.split(r"[|;\n]+", text)]
+        try:
+            return _as_components(_literal_list(text), "DT code")
+        except ConversionError:             # '[6, 8 | 10, 2, 4]', '[4 6 2]'
+            code = text[text.index("["):]
+            if (code.count("[") != code.count("]")
+                    or re.search(r"[^\s\d,|;:\[\]+-]", code)):
+                raise
+            return [tuple(_ints_in(c))
+                    for c in _component_chunks(code, "DT code")]
+    rows = [_ints_in(c) for c in re.split(r"[|;:\n]+", text.split("#")[0])]
     rows = [r for r in rows if r]
     if not rows:
         raise ConversionError("could not read any integers as a DT code")
@@ -3332,16 +3737,8 @@ def _parse_dt(text):
 
 
 def _parse_dt_unsigned(text):
-    text = normalise_text(text)
-    text = re.sub(r"^\s*DT\s*(?:Code)?\s*[:\[]?", "", text, flags=re.I)
-    if "(" in text or "[" in text:
-        comps = _as_components(_literal_list(
-            text if "[" in text else "[" + text + "]"), "DT code")
-    else:
-        rows = [_ints_in(c) for c in re.split(r"[|;\n]+", text)]
-        comps = [tuple(r) for r in rows if r]
-    if not comps:
-        raise ConversionError("could not read any integers as a DT code")
+    comps = _dt_components_from_text(re.sub(
+        r"^\s*DT\s*(?:Code)?\s*:?", "", normalise_text(text), flags=re.I))
     return Diagram(unsigned_to_dt(comps), None, "dt-unsigned",
                    notes=["read as the ALTERNATING diagram with those labels "
                           "(an unsigned DT code says nothing about over/under, "
@@ -3446,20 +3843,53 @@ def _reconcile_handedness(d, declared):
     return d
 
 
+def _diagram_of_link(link, source, notes=None):
+    """The Diagram of a spherogram Link.
+
+    spherogram's DT decoder refuses the link's own code and flip vector for
+    some kinked diagrams.  The same diagram seen from behind the page -- every
+    DT sign negated, the vector complemented; the same oriented link -- is
+    taken then, if the decoder builds it, so that the other tools can read
+    the codes printed here.  If it builds neither, the diagram keeps its Link
+    (Diagram.source_link)."""
+    comps, flips = link_to_dt(link)
+    behind = [tuple(-x for x in c) for c in comps], [not f for f in flips]
+    for code in ((comps, flips), behind):
+        try:
+            built = dt_to_link(*code)
+        except EmbeddingTimeout:
+            raise
+        except ConversionError:
+            continue
+        diagram = Diagram(code[0], code[1], source, notes)
+        diagram._link = built
+        return diagram
+    diagram = Diagram(comps, flips, source, notes)
+    diagram.source_link = link
+    return diagram
+
+
 def _parse_pd(text):
-    comps, flips = pd_to_dt(parse_pd_text(text))
-    return Diagram(comps, flips, "pd")
+    diagram = _diagram_of_link(pd_to_link(parse_pd_text(text)), "pd")
+    loops = len(re.findall(r"\bLoop\s*\[", text, re.I))
+    if loops:
+        diagram.note("the PD code has %d Loop[...] term(s), component(s) without "
+                     "crossings, which a DT code cannot express, so they are "
+                     "not represented here" % loops)
+    return diagram
 
 
 def _parse_braid(text):
     word, strands = parse_braid_text(text)
-    comps, flips, notes = braid_to_dt(word, strands)
-    return Diagram(comps, flips, "braid", notes=notes)
+    link, notes = _braid_to_link(word, strands)
+    diagram = _diagram_of_link(link, "braid", notes)
+    _note_split_strands(word, strands, diagram.comps, diagram.notes)
+    return diagram
 
 
 def _parse_name(text):
-    comps, flips, notes = name_to_dt(text)
-    return Diagram(comps, flips, "name", notes)
+    link, notes = _name_to_link(text)
+    return _diagram_of_link(link, "name", notes)
 
 
 FORMAT_TABLE = (
@@ -3468,7 +3898,8 @@ FORMAT_TABLE = (
          parse=_parse_dt, emit=_emit_dt, carries_chirality=False, needs=(),
          example="DT: [(4, 6, 2)]",
          blurb="The hub. Groups the even labels by component; a negative entry "
-               "means the even-labelled visit is the over-pass."),
+               "means the even-labelled visit is the over-pass. Braces, as in "
+               "{{6, 8}, {10, 2, 4}}, are read as brackets."),
     dict(id="dt-flips", aliases=("dt-numeric-flips", "dt+flips"),
          title="signed DT code with a flip vector",
          parse=_parse_dt, emit=_emit_dt_flips, carries_chirality=True, needs=(),
@@ -3518,7 +3949,9 @@ FORMAT_TABLE = (
          needs=(), example="[1,-2,3,-1,2,-3]",
          blurb="The crossings in the order the strand meets them; positive for "
                "an over-pass. Crossings are numbered by first encounter, which "
-               "is not the DT label order."),
+               "is not the DT label order. The components of a link are "
+               "separated by | or written as lists of their own, as in "
+               "[[1,-2],[2,-1]]."),
     dict(id="gauss-ou", aliases=("gauss-classic", "ou"),
          title="Gauss code, O/U spelling",
          parse=_parse_gauss, emit=_emit_gauss_ou, carries_chirality=False,
@@ -4499,7 +4932,9 @@ def homfly_polynomial(diagram, pd, skein_limit=None):
     tried = []
     if spherogram_mod() is not None and circles <= HECKE_STRAND_LIMIT:
         try:
-            word = dt_to_braid(diagram.comps, diagram.flips)
+            word = dt_to_braid(diagram.comps, diagram.flips,
+                               diagram.fresh_link()
+                               if diagram.source_link is not None else None)
             strands = max(abs(x) for x in word) + 1 if word else 1
             if strands == circles:
                 return (homfly_hecke(word, strands),
@@ -6184,13 +6619,15 @@ def row_for_match(
 # Verifying loose candidates (2026-10-19)
 # ---------------------------------------------------------------------------
 
-def _jones_class(comps: Any, flips: Any) -> Tuple[int, ...]:
+def _jones_class(comps: Any, flips: Any, split: int = 0) -> Tuple[int, ...]:
     """The Jones polynomial of (DT code, flip vector) as its coefficient list,
     shifted to start at exponent 0 and read in the smaller of the two
     directions: invariant under mirror image (t -> 1/t) and under reversing
     components (a monomial factor), so two links with different classes are
-    different links even up to mirror image and orientation."""
+    different links even up to mirror image and orientation.  ``split`` rings
+    without crossings, which no DT code carries, are multiplied in."""
     poly = jones_polynomial(oriented_pd(Diagram(comps, flips)))
+    poly = _pmul(poly, _unlink_jones(split + 1)) if split > 0 else poly
     poly = {e: c for e, c in poly.items() if c}
     lo, hi = min(poly), max(poly)
     coeffs = tuple(poly.get(e, 0) for e in range(lo, hi + 1))
@@ -6837,13 +7274,46 @@ _NAME_RE = re.compile(r"""^\s*(?:
   )\s*$""", re.X)
 
 
+# A DT code after a label: '3_1: DT: [(4,6,2)]'.  A text that starts with a DT
+# code has none: a second code behind it is not read in its place.
+_LABELLED_DT = re.compile(
+    r"^(?!\s*DT\s*(?:Code)?\s*[:\[({])([^#]*?[^#\s]\s*)"
+    r"\b(DT\s*(?:Code)?\s*[:\[({].*)$", re.I | re.DOTALL)
+
+
 def detect_format(text):
     """Guess which notation a string is written in.  Returns (format id, why).
 
     Deliberately conservative: anything genuinely ambiguous ends up in the
     bare-integer branch, which TRIES the readings in turn and says which one
     worked, rather than committing silently."""
-    raw = normalise_text(text).strip()
+    given = normalise_text(text).strip()
+    code = _drop_comments(given)
+    fmt_id, why = _detect(_fold_braces(code))
+    if code != given:                       # a comment may name the notation
+        if fmt_id == "braid" and "braid" in given.lower():
+            why = "written as a braid word"
+        elif fmt_id == "gauss" and "gauss" in given.lower():
+            why = "contains O/U visits or says Gauss"
+        elif fmt_id == "pd" and re.search(r"\bPD\b", given):
+            why = "contains a PD/X[...] crossing list"
+    return fmt_id, why
+
+
+def _why_braid(raw, word, why):
+    """Why ``raw`` is a braid word: ``why``, unless it is just its numbers."""
+    if word == _ints_in(raw):
+        try:
+            plain = _detect("[%s]" % ", ".join(str(x) for x in word))
+        except ConversionError:
+            return why
+        if plain[0] == "braid":
+            return plain[1]
+    return why
+
+
+def _detect(raw):
+    """detect_format for a normalised text without comments and braces."""
     if not raw:
         raise ConversionError("empty input")
     low = raw.lower()
@@ -6854,15 +7324,39 @@ def detect_format(text):
         raise ConversionError(
             "%r starts with '0x' like a packed DT code, but the rest is not an "
             "even number of hex digits" % raw[:40])
-    if re.search(r"\bPD\b|[Xx]\s*\[", raw):
+    if re.search(r"\bPD\b|[Xx]\s*\[|^pd\b", raw):
         return "pd", "contains a PD/X[...] crossing list"
-    if re.match(r"^\s*BR\s*\[", raw, re.I) or "braid" in low:
-        return "braid", "written as a braid word"
+    if re.match(_BR, raw, re.I) or "braid" in low:
+        why = "written as a braid word"
+        if "braid" not in low and not re.match(r"BR\s*\[", raw, re.I):
+            why = _why_braid(raw, parse_braid_text(raw)[0], why)
+        return "braid", why
+    if (re.fullmatch(r"[1-9][A-Za-z0-9+-]*[A-Za-z][A-Za-z0-9+-]*", raw)
+            and re.search(r"[+-]|[OUou]\d", raw)):
+        # + and - are digits of the compact DT code, and an O or U in it is no
+        # visit of a Gauss code; the text must then BE a legal code
+        try:
+            check_flips(*compact_to_dt(raw))
+            return "dt-compact", "a digit and letters that form a compact DT code"
+        except ValueError:                  # ConversionError is one too
+            pass
     if re.search(r"[OUou]\s*\d", raw) or "gauss" in low:
         return "gauss", "contains O/U visits or says Gauss"
     if _NAME_RE.match(raw):
         return "name", "looks like a Rolfsen/Thistlethwaite/torus name"
 
+    labelled = _LABELLED_DT.match(raw)
+    if labelled:
+        label, code = labelled.groups()
+        if _MIRROR_WORD.search(label):
+            raise _not_a_code(raw)
+        fmt_id, why = _detect(code)
+        if fmt_id != "dt" or re.search(r"\d", label):
+            return fmt_id, why + ", after a label"
+        # a label without a digit: the reason given for the list alone
+        return fmt_id, ("all-even integers that form a valid DT labelling"
+                        if _split_dt_text(code)[1] is None else
+                        "a DT code followed by a flip vector")
     m = re.match(r"^\s*DT\s*[:\[]?\s*(.*?)\s*\]?\s*$", raw, re.I | re.DOTALL)
     body = m.group(1) if m else raw
     if re.fullmatch(r"[A-Za-z]{3,}(?:\.[01]+)?", body.strip()):
@@ -6874,9 +7368,9 @@ def detect_format(text):
     # DT_code(flips=True), '([(..)], [..])'.  The integer heuristics below
     # would read the bits as more integers and land on 'braid'.  A string that
     # carries no vector never gets here with one, so every headerless input
-    # detected before is detected exactly as before -- except two-list braid
-    # 'words' like '[4,6,2], [1,1,1]': with no parenthesised components the
-    # vector must also be LEGAL to be taken as one (check_flips).
+    # detected before is detected exactly as before.  With no parenthesised
+    # components the vector must also be LEGAL to be taken as one
+    # (check_flips); '[4,6,2], [1,1,1]' is refused below.
     if "[" in raw:
         try:
             code, bits = split_dt_flips(_bracket_bare_groups(raw))
@@ -6886,14 +7380,27 @@ def detect_format(text):
             try:
                 comps = _dt_components_from_text(code)
                 validate_dt_components(comps)
-                if "(" not in code:
+                if "(" not in code and not re.search(r"\[\s*\[", code):
                     check_flips(comps, bits)
                 return "dt", "a DT code followed by a flip vector"
             except ValueError:          # ConversionError is one too
                 pass
     if re.fullmatch(r"[1-9][A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*", raw):
+        try:
+            compact_to_dt(raw)
+        except ConversionError:
+            raise _not_a_code(raw)
         return "dt-compact", "a digit followed by letters, so a compact DT code"
 
+    word = _sigma_word(raw)
+    if word:
+        return "braid", _why_braid(raw, word,
+                                   "written with the generators s1, s2, ...")
+    if re.search(r"\d", raw):
+        plain = _plain_numbers(raw)
+        if plain is None or _says_something_else(raw):
+            raise _not_a_code(raw)
+        raw = plain                 # without a label or a comment
     vals_rows = [_ints_in(c) for c in re.split(r"[|;\n]+", raw)]
     vals_rows = [r for r in vals_rows if r]
     if not vals_rows:
@@ -6910,11 +7417,33 @@ def detect_format(text):
             return "dt", "all-even integers that form a valid DT labelling"
         except ConversionError:
             pass
+    if _strands_and_word(raw):
+        return "braid", "a number of strands followed by a braid word"
+    # A PD code: groups of four edge labels.  (In a Gauss code, one of the two
+    # visits of a crossing is negative.)
+    try:
+        quads = [_ints_in(c) for c in _component_chunks(raw)]
+    except ConversionError:                     # numbers outside the brackets
+        quads = []
+    if _looks_like_pd(quads):
+        return "pd", "groups of four edge labels, every label exactly twice"
     # A Gauss code: every id 1..n exactly twice.
     ids = sorted(abs(x) for x in flat)
     n = len(flat) // 2
     if len(flat) % 2 == 0 and ids == sorted(list(range(1, n + 1)) * 2):
         return "gauss", "every crossing id appears exactly twice"
+    # A braid word is ONE list.  Several lists, or numbers beside a list, are a
+    # mistyped code or two codes, whose numbers are no word when strung together.
+    beside = re.sub(r"[\[({][^\[\](){}]*[\])}]", " | ", raw)
+    if (len(re.findall(r"[\[({][^\[\](){}]*\d[^\[\](){}]*[\])}]", raw)) > 1
+            or re.search(r"\d", beside) and "|" in beside
+            or re.search(r"\d\s*[\])}]*\s*[|;:]\s*[\[({]*\s*[-+]?\d", raw)):
+        raise ConversionError(
+            "could not read %r: a braid word is a single list, and these lists "
+            "are neither a DT code (even numbers, every label once), with or "
+            "without a legal flip vector, nor a Gauss code (every crossing "
+            "twice), nor a PD code (groups of four, every label twice). "
+            "--from sets the notation" % raw[:80])
     return "braid", "a plain integer list that is neither a DT nor a Gauss code"
 
 
@@ -6925,11 +7454,16 @@ def parse_input(text, fmt="auto"):
     hex and compact spellings) is checked with check_flips here -- the
     diagram's ``_flips_checked`` is then True; the realisability of a BARE
     code is left to prepare_diagram (or the caller's .link())."""
-    text = normalise_text(text).strip()
-    if not text:
+    code = _drop_comments(normalise_text(text).strip())
+    if not code:
         raise ConversionError("no input code given")
     if fmt in (None, "", "auto"):
         fmt_id, why = detect_format(text)
+    text = _fold_braces(code)
+    if fmt in (None, "", "auto"):
+        labelled = _LABELLED_DT.match(text)
+        if labelled and fmt_id.startswith("dt"):
+            text = _fold_braces(labelled.group(2))
     else:
         key = fmt.strip().lower()
         if key not in FORMATS:
@@ -6943,7 +7477,16 @@ def parse_input(text, fmt="auto"):
                 "diagram" % entry["id"])
         fmt_id, why = entry["id"], "you said so (--from %s)" % fmt
     entry = FORMATS[fmt_id]
-    diagram = entry["parse"](text)
+    try:
+        diagram = entry["parse"](text)
+    except ConversionError as exc:
+        if fmt_id == "gauss" and why.startswith("every crossing id"):
+            raise ConversionError("%s (read as a Gauss code; if it is a braid "
+                                  "word, add --from braid)" % exc)
+        raise
+    line_note = _line_break_note(code, fmt_id, len(diagram.comps))
+    if line_note:
+        diagram.note(line_note)
     # A parser may recognise a more specific spelling than the detector did --
     # an extended Gauss code reads as "gauss" until its handedness is seen.
     refined = diagram.source if diagram.source in FORMATS else fmt_id
@@ -7287,7 +7830,7 @@ def run_pipeline(args, log=print):
             # rebuild the Diagram from whatever comes out, so the two can never
             # disagree -- Reidemeister moves can change a diagram without
             # changing its crossing count.
-            link = dt_to_link(diagram.comps, diagram.flips)
+            link = diagram.fresh_link()
             before = len(link.crossings)
             changed = bool(link.simplify("global"))
             after = len(link.crossings)
@@ -7306,8 +7849,14 @@ def run_pipeline(args, log=print):
                 mirrored = getattr(diagram, "_mirrored", False)
                 from_arg = getattr(diagram, "_flips_from_arg", False)
                 repaired = getattr(diagram, "_normalisation_repaired", False)
-                comps, flips = link_to_dt(link)
-                diagram = Diagram(comps, flips, diagram.source, notes)
+                lost = diagram.n_components - len(link.link_components)
+                diagram = _diagram_of_link(link, diagram.source, notes)
+                if lost > 0:
+                    diagram.note(
+                        "--simplify left %d component(s) without crossings: "
+                        "rings that are not linked with the rest. A DT code "
+                        "cannot carry them, so EVERY CODE BELOW IS THE LINK "
+                        "WITHOUT THEM" % lost)
                 if was_normalised:
                     diagram._resolved_from_normalisation = True
                 if repaired:
@@ -7319,8 +7868,9 @@ def run_pipeline(args, log=print):
                 if after < before:
                     diagram.note(
                         "--simplify reduced the diagram from %d crossings to "
-                        "%d; this is a DIFFERENT diagram of the same link"
-                        % (before, after))
+                        "%d; this is a DIFFERENT diagram of the same link%s"
+                        % (before, after, "" if lost < 1 else
+                           ", without the rings that came free"))
                 else:
                     diagram.note(
                         "--simplify changed the diagram without changing its "
@@ -8109,6 +8659,172 @@ def _selftest_lookup_tables(check):
     return 0
 
 
+def _selftest_spellings(check):
+    """Lists with braces, nested lists and other separators (no back end
+    needed), and names and sentences that used to be read as braid words."""
+    borromean = [(6, 8), (10, 12), (2, 4)]
+    for text, want in (
+            ("{{6, 8}, {10, 2, 4}}", [(6, 8), (10, 2, 4)]),
+            ("DT: {{6, 8}, {10, 2, 4}}", [(6, 8), (10, 2, 4)]),
+            ("DT: [{6, 8}, {10, 2, 4}]", [(6, 8), (10, 2, 4)]),
+            ("DTCode[{6, 8}, {10, 2, 4}]", [(6, 8), (10, 2, 4)]),
+            ("(6, 8 | 10, 2, 4)", [(6, 8), (10, 2, 4)]),
+            ("DT: (6, 8 : 10, 2, 4)", [(6, 8), (10, 2, 4)]),
+            ("{6 8 | 10 2 4}", [(6, 8), (10, 2, 4)]),
+            ("DT: {{6 8} {10 2 4}}.", [(6, 8), (10, 2, 4)]),
+            ("{6, 8}\n{10, 2, 4};", [(6, 8), (10, 2, 4)]),
+            ("DT: {6 8\n10 2 4}  # note", [(6, 8), (10, 2, 4)]),
+            ("DT: (4, 6\n2)", [(4, 6, 2)]),
+            ("[6, 8 | 10, 2, 4]", [(6, 8), (10, 2, 4)]),
+            ("# DT: [(4, 6, 8, 2)]\nDT: [(4, 6, 2)]  # KnotInfo 3_1",
+             [(4, 6, 2)]),
+            ("O1U2, O3U1, O2U3", [(4, 6, 2)]),
+            ("{{4}, {2}}", [(4,), (2,)]),
+            ("{4, 6, 2}", [(4, 6, 2)]),
+            ("DT: {4, 6, 2}", [(4, 6, 2)]),
+            ("3_1: DT: [(4,6,2)]", [(4, 6, 2)]),
+            ("[4, 6, 2]  # 3_1", [(4, 6, 2)]),
+            ("[[1,-2],[2,-1]]", [(4,), (2,)]),
+            ("[1,-2] | [2,-1]", [(4,), (2,)]),
+            ("[1,-2], [2,-1]", [(4,), (2,)]),
+            ("1,-2 | 2,-1", [(4,), (2,)]),
+            ("[1 -2\n2 -1]", [(4,), (2,)]),
+            ("Gauss: (1,-2\n2,-1) # 2^2_1", [(4,), (2,)]),
+            ("{-1, 2, -3, 1,\n -2, 3}", [(-4, -6, -2)]),
+            ("O1U2 | O2U1", [(4,), (2,)]),
+            ("GaussCode[{1, -6, 5, -3}, {4, -1, 2, -5}, {6, -4, 3, -2}]",
+             borromean),
+            ("1,-6,5,-3:4,-1,2,-5:6,-4,3,-2", borromean),
+            ("[1,-2,3,-1,2,-3]  # 3_1", [(4, 6, 2)])):
+        try:
+            got = [tuple(c) for c in parse_input(text)[0].comps]
+        except ConversionError as exc:
+            got = str(exc)[:110]
+        check("read %r" % text, got == want, "got %s" % (got,))
+    for text, want in (("{3, {1, -2, 1, -2}}", ([1, -2, 1, -2], 3)),
+                       ("BR[3, {1, -2, 1, -2}]", ([1, -2, 1, -2], 3)),
+                       ("BR[3,{1,-2,1,-2}]  # 4_1", ([1, -2, 1, -2], 3)),
+                       ("braid: {3, {1, -2, 1, -2}},", ([1, -2, 1, -2], 3)),
+                       ("s1 s2^-1 s1 s2^-1", ([1, -2, 1, -2], None)),
+                       ("braid: \u03c3\u2081\u03c3\u2082\u207b\u00b9 # x",
+                        ([1, -2], None)),
+                       ("{1, 1, 1}", ([1, 1, 1], None))):
+        try:
+            got = (detect_format(text)[0], parse_braid_text(text))
+        except ConversionError as exc:
+            got = str(exc)[:110]
+        check("read %r as a braid word" % text, got == ("braid", want),
+              "got %s" % (got,))
+    for text, want in (
+            ("[(4, 2, 5, 1), (2, 6, 3, 5), (6, 4, 1, 3)]", "pd"),
+            ("{{4, 2, 5, 1}, {2, 6, 3, 5}, {6, 4, 1, 3}}", "pd"),
+            ("4 2 5 1 | 2 6 3 5 | 6 4 1 3", "pd"),
+            ("PD[4,2,5,1],[2,6,3,5],[6,4,1,3]", "pd"),
+            ("pd: {4 2 5 1\n2 6 3 5\n6 4 1 3}", "pd")):
+        got = detect_format(text)[0]
+        check("detect %r" % text, got == want, "got %s" % got)
+        try:
+            got = parse_pd_text(text)
+        except ConversionError as exc:
+            got = str(exc)[:110]
+        check("read %r" % text,
+              got == [(4, 2, 5, 1), (2, 6, 3, 5), (6, 4, 1, 3)],
+              "got %s" % (got,))
+    got = _parse_dt_unsigned("DTCode[{6, 8}, {10, 2, 4}]").comps
+    check("read unsigned DTCode[{6, 8}, {10, 2, 4}]",
+          [len(c) for c in got] == [2, 3], "got %s" % (got,))
+    for text in ("DT: [(4,6,2)]\nDT: [(4,6,8,2)]", "[4,6,2] [4,6,8,2]",
+                 "[4,6,2], [1,1,1]", "Knot 12: [4, 6, 2]", "4-1", "5/2",
+                 "2026-12-26", "Crossing number: 4", "Torus knot (3,5)",
+                 "Conway notation: [2 2]", "volume 5.33348956690", "4BL",
+                 "[(4,2,5,1),(2,6,3,5),(6,4,1,7)]", "[[1,-2],[2,-3]]",
+                 "s1 S2 s1 S2",
+                 "3_1#3_1", "3_1 # 3_1", "m004", "s776", "4_1 mirror",
+                 "6^2_3 mirror", "12n_242", "L6a1{1}", "3_1 4 6 2",
+                 "[1, 1, 1] mirror", "O1U2O3U1O2U3 mirror", "O1U2,O2U1",
+                 "[[1,2,3,4],[1,2,3,4]]", "[1, 1, 2, 2]", "{2, {1, 2}}"):
+        try:
+            got = parse_input(text)
+        except ConversionError:
+            got = None
+        except Exception as exc:                                 # noqa: BLE001
+            got = type(exc).__name__
+        check("refuse %r" % text, got is None,
+              "read as %s" % (got if isinstance(got, str) or got is None
+                              else (got[1], got[0].comps),))
+
+
+# PD codes of diagrams with kinks whose flip vector spherogram's DT decoder
+# cannot build; the code given is that of the diagram seen from behind the page
+# (_diagram_of_link).  In the first one, two parts of the diagram are joined at
+# two places and the writhe is 0, so neither the writhe nor the DT code shows
+# that a part has been reflected.
+SELFTEST_KINKED_PD = (
+    ("PD[X[1,6,2,1], X[2,9,3,8], X[15,4,16,3], X[4,13,5,12], X[5,11,6,12], "
+     "X[16,7,7,8], X[9,14,10,15], X[10,14,11,13]]",
+     "DT: [(8, 12, -6), (-16, 14, -4, -10, 2)], [0,0,0,0,1,1,0,1]", 1),
+    ("PD[X[3,1,4,6], X[1,5,2,4], X[5,3,6,2], X[8,8,7,7]]",
+     "DT: [(4, 6, 2), (8,)], [0,0,1,0]", 0),
+)
+
+
+def _selftest_exact_links(check):
+    """A diagram that comes from a spherogram Link stays that diagram, seen
+    from the front or from behind the page: every crossing sign and the linking
+    numbers are kept, and spherogram can build the code."""
+    for text in ("1dbKbIhmUqYgik+a", "1deegicc0WeSYQU9i"):
+        d, fmt_id, _why = parse_input(text)
+        check("detect the compact code %s" % text,
+              fmt_id == "dt-compact" and dt_to_compact(d.comps, d.flips) == text,
+              fmt_id)
+    # a trefoil with a ring lying over it: 8 crossings, linked with nothing
+    ring = ("PD[X[6,4,7,3], X[7,10,8,11], X[13,1,14,4], X[14,9,15,10], "
+            "X[8,15,9,16], X[12,5,13,6], X[11,2,12,3], X[16,1,5,2]]")
+    lines = []
+    run_pipeline(build_parser().parse_args(["-i", ring, "--simplify", "--to",
+                                            "dt"]), log=lines.append)
+    check("--simplify names a ring that comes free",
+          any("--simplify left 1 component(s) without crossings" in x
+              for x in lines), "\n".join(lines)[-300:])
+    for text, want, linking in SELFTEST_KINKED_PD:
+        try:
+            link = pd_to_link(parse_pd_text(text))
+            d = parse_input(text)[0]
+            back = parse_input(_emit_pd_kt(d, {}))[0]
+            mirrored = d.mirror()
+            got = format_dt_flips(fmt_dt(d.comps), d.flips)
+            lk = [dict(dt_invariants(x))["total linking number"]
+                  for x in (d, back, mirrored)]
+            writhes = [x.link().writhe() for x in (d, back, mirrored)]
+        except (ConversionError, KeyError) as exc:
+            check("%s... is converted" % text[:30], False,
+                  "%s: %s" % (type(exc).__name__, str(exc)[:110]))
+            continue
+        check("%s... keeps its flip vector" % text[:30], got == want, got)
+        check("%s... keeps its linking number, and the mirror image has the "
+              "opposite one" % text[:30],
+              lk == [linking, linking, -linking], str(lk))
+        w = link.writhe()
+        check("%s... keeps its writhe" % text[:30], writhes == [w, w, -w],
+              "%s vs %s" % (writhes, w))
+        behind = ([tuple(-x for x in c) for c in d.comps],
+                  [not f for f in d.flips])
+        faults = [_export_fault(link, *code)
+                  for code in ((d.comps, d.flips), behind)]
+        check("%s... keeps every crossing sign" % text[:30], None in faults,
+              str(faults))
+        try:
+            dt_to_link(d.comps, d.flips)
+            detail = ""
+        except ConversionError as exc:
+            detail = str(exc)[:110]
+        check("%s... gives a code spherogram can build" % text[:30],
+              not detail, detail)
+    d = parse_input("PD[X[4,2,5,1], X[2,6,3,5], X[6,4,1,3], Loop[7]]")[0]
+    check("a Loop[...] of a PD code is mentioned",
+          any("Loop[...]" in n for n in d.notes), str(d.notes))
+
+
 def run_selftest(log=print, verbose=True):
     """Round-trip every notation over a fixed corpus.  Returns 0 on success.
 
@@ -8270,6 +8986,10 @@ def run_selftest(log=print, verbose=True):
 
     # 1b. the SnapPy-table lookup (section 5d, 1.3): its pure-Python parts
     _selftest_lookup_pure(check)
+
+    # 1c. codes in the spellings of other programs and tables keep their
+    # components, and a text that is no code is refused, not read as one
+    _selftest_spellings(check)
 
     if sg is None:
         log("\n[selftest]   spherogram absent: PD, braid, name and chirality "
@@ -8513,6 +9233,9 @@ def run_selftest(log=print, verbose=True):
               % (d_ext.flips,
                  d_ext.link().writhe() if d_ext.flips is not None else None, w))
 
+    # 3b. diagrams read from a PD code, kinked ones included, stay exact
+    _selftest_exact_links(check)
+
     # 4. names in and out
     for name in ("4_1", "L6a1", "K10a3"):
         try:
@@ -8633,9 +9356,12 @@ def run_selftest(log=print, verbose=True):
                        ("([(4, 6, 2)], [0, 0, 1])", "dt"),
                        ("(4,6,2), [0,0,1]", "dt"),
                        ("[4,6,2], 001", "dt"),
-                       # ... but not a two-list braid word whose second list
-                       # is no legal vector (111 is none for [4,6,2])
-                       ("[4,6,2], [1,1,1]", "braid")):
+                       ("trefoil DT: [(4,6,2)]", "dt"),
+                       ("# trefoil\n[1, 1, 1]", "braid"),
+                       ("[4, 6, 2]  # closure of a braid", "dt"),
+                       ("# knot 3_1\nO1U2O3U1O2U3", "gauss"),
+                       ("K10a3  # note", "name"), ("s1^3", "braid"),
+                       ("trefoil: [2]", "dt")):
         got = detect_format(text)[0]
         check("detect %r" % text, got == want, "got %s, wanted %s" % (got, want))
 

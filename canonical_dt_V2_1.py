@@ -124,6 +124,18 @@ Changes
     DT code is empty.' ('DT: [[4,6,2], []]', which literal_eval reads, ended
     in a TypeError).  Only asked after analyze() has raised: every code that
     was analysed is unchanged, and so is the library API.
+2.1 (2026-12-26): the report of a BARE code gives the whole symmetry group.
+    It was read from one 3-D layout, which does not show every symmetry of
+    some diagrams (the Hopf link: C1 instead of D2d) and shows a mirror plane
+    that a few connected sums do not have.  diagram_groups() finds
+    the exact group from the re-encodings, as for a code with a flip vector;
+    where the 3-D layout shows all of it the report is unchanged, and for a
+    composite code whose diagrams have different groups (the granny knot C2,
+    the square knot Ci) each group is given with a flip vector.  analyze(),
+    symmetry_3d() and what the scorer reads from them are unchanged.  A code
+    whose labels are repeated or missing is one line instead of a traceback,
+    and a letter, a bar or a detached sign inside a component is refused
+    ('DT: [(6,8 | 10,2,4)]' was read as ONE component).
 """
 
 import argparse
@@ -389,6 +401,9 @@ def _parse_dt_body(text):
     if groups:
         raw = []
         for ci, g in enumerate(groups, 1):
+            junk = re.sub(r"[-+]?\d+|[\s,;_\"'\\\u066c\uff0c\u3001\uff1b\u200b\u2060\ufeff\u00ad]", "", g)
+            if junk:            # skipped before: '(6,8 | 10,2,4)' was read as ONE component
+                raise ValueError("component %d holds %r, which is not an integer" % (ci, junk[:20]))
             try:
                 vals = [int(v) for v in re.findall(r"[-+]?\d+", g)]
             except ValueError:
@@ -874,6 +889,69 @@ def realisation_symmetry(comps, flips, ops=None):
         "split": _pieces(comps) > 1,
         "op_classes": classes,
     }
+
+
+_GROUP_COMBINATIONS = 1024      # combinations of reflected parts that diagram_groups tries
+
+
+def _group_key(g):
+    """What decides whether two symmetry readings are the same (symmetry_3d and
+    realisation_symmetry name the elements alike)."""
+    return (g["order"], list(g["rotation_orders"]), g["reflections"],
+            g["inversions"], g["improper_axes"])
+
+
+def diagram_groups(comps, ops=None):
+    """EXACT symmetry group of the diagram a BARE code describes, as a list of
+    (flip vector, realisation_symmetry dict) with one entry per different
+    group; None when it cannot be told.
+
+    A prime code describes one diagram and its mirror image, whose groups are
+    the same: one entry.  The parts of a composite code can be reflected
+    separately (dt_converter's reflection atoms), and the diagrams this gives
+    can have different groups (the granny knot C2, the square knot Ci).  Not
+    told for a split code, whose pieces can move independently, for more than
+    1024 combinations of parts, or without dt_converter.py beside this file.
+    ``ops`` as in realisation_symmetry."""
+    comps = [tuple(int(e) for e in c) for c in comps]
+    if ops is None:
+        _, _, ops = _reproducing_ops(comps)
+    if _pieces(comps) > 1:
+        return None
+    try:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dt_converter.py")
+        C = sys.modules.get("dt_converter")
+        if C is None:
+            spec = importlib.util.spec_from_file_location("dt_converter", path)
+            C = importlib.util.module_from_spec(spec)
+            sys.modules["dt_converter"] = C
+            try:
+                spec.loader.exec_module(C)
+            except BaseException:
+                sys.modules.pop("dt_converter", None)
+                raise
+        base = C.legal_flips(comps)
+        if base is None:
+            return None
+        atoms = [sorted(a) for a in C._reflection_atoms(C.dt_walk(comps))[1]]
+    except Exception:                                            # noqa: BLE001
+        return None
+    base = [bool(b) for b in base]
+    atoms.sort(key=lambda a: a[0])
+    if 2 ** (len(atoms) - 1) > _GROUP_COMBINATIONS:
+        return None
+    found = []
+    for pick in product((False, True), repeat=len(atoms) - 1):   # the first part stays: up to mirror
+        f = list(base)
+        for turn, atom in zip(pick, atoms[1:]):
+            if turn:
+                for k in atom:
+                    f[k] = not f[k]
+        g = realisation_symmetry(comps, f, ops=ops)
+        if all(_group_key(g) != _group_key(h) for _f, h in found):
+            found.append((f, g))
+    return found
 
 
 def _schoenflies(rot_orders, n_improper, n_refl):
@@ -1475,7 +1553,35 @@ def report_text(res, list_ops=False):
                      % FLIPS_MODE_NOTES[res["flips_mode"]])
         lines.append("")
     s3 = res.get("sym3d")
-    if s3 is not None:
+    exact = None
+    if "realisation_symmetry" not in res:     # a bare code: is the 3-D reading the whole group?
+        exact = diagram_groups(parse_dt(res["canonical"]),
+                               [(False, perm, sd) for perm, sd in res["operations"]])
+        if exact and len(exact) == 1 and s3 is not None and _group_key(s3) == _group_key(exact[0][1]):
+            exact = None                      # it is: reported as before
+    if exact and len(exact) > 1:
+        lines.append("SYMMETRY (of the diagram on the sphere, up to mirror):")
+        lines.append("  Parts of this diagram can be reflected separately (a composite link, or a loop with")
+        lines.append("  one crossing), so the code describes several diagrams, and their groups differ.")
+        lines.append("  A flip vector after the code chooses one of them.  For the canonical code above:")
+        for f, g in exact:
+            lines.append("  %-17s: point group %s, order %d" % (fmt_flips(f), g["point_group"], g["order"]))
+    elif exact:
+        g = exact[0][1]
+        lines.append("SYMMETRY (of the diagram on the sphere, up to mirror):")
+        lines.append("  order            : %d   (incl. identity)" % g["order"])
+        lines.append("  rotation axes    : %d   (orders %s)" %
+                     (g["rotations"], g["rotation_orders"]))
+        lines.append("  mirror planes    : %d" % g["reflections"])
+        lines.append("  inversion centre : %d" % g["inversions"])
+        lines.append("  rotoreflections  : %d" % g["improper_axes"])
+        lines.append("  point group      : %s" % g["point_group"])
+        lines.append("  re-encoding check: %d of %s re-encodings reproduce the canonical"
+                     % (res["reencoding_count"],
+                        format(res["re_encodings_searched"] // 2, ",")))
+        lines.append("  (exact%s)" % ("; the 3-D layout reads as %s" % s3["point_group"].split(" (")[0]
+                                      if s3 is not None else ", without a 3-D layout"))
+    elif s3 is not None:
         lines.append("SYMMETRY (from the 3-D rendering + rotation system, up to mirror):")
         lines.append("  order            : %d   (incl. identity)" % s3["order"])
         lines.append("  rotation axes    : %d   (orders %s)" %
@@ -1604,8 +1710,8 @@ def launch_gui(defaults=None):
 
     ttk.Label(frm, justify="left", style="Hint.TLabel",
               text="Enter a signed DT code and press Compute. V2_1 gives the canonical DT code UP TO\n"
-                   "MIRROR (a diagram and its mirror share it), and the symmetry read from the 3-D\n"
-                   "rendering: rotation order, mirror count and point group (fit residual 0 = exact).\n"
+                   "MIRROR (a diagram and its mirror share it), and the symmetry group of the diagram\n"
+                   "on the sphere: rotation order, mirror count and point group.\n"
                    "A flip vector fixes the realisation: DT: [(10, 6, 2, 4, 12, 8)], [0,1,0,0,0,1]\n"
                    "(bit k = the crossing with odd label 2k+1) adds its canonical form with the flips\n"
                    "and its exact symmetry on the sphere.")\
@@ -1972,6 +2078,32 @@ def run_selftest(quiet=False):
     check("report: a bare code prints no flips line",
           "FLIP" not in report_text(bare) and "REALISATION" not in report_text(bare))
 
+    # 6b. the exact group of a bare code (2026-12-26) -------------------------
+    def groups_of(dt):
+        return [(f, g["point_group"], g["order"]) for f, g in diagram_groups(parse_dt(dt)) or []]
+    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dt_converter.py")):
+        for name, dt, want in (("trefoil", "DT: [(4,6,2)]", [("D3", 6)]),
+                               ("Hopf link", "DT: [(-4,), (-2,)]", [("D2d", 8)]),
+                               ("granny / square code", "DT: [(10,6,2,4,12,8)]", [("Ci", 2), ("C2", 2)]),
+                               ("4BL rosette", _ST_4BL, [("C2v", 4)])):
+            got = groups_of(dt)
+            check("diagram_groups: %s %s" % (name, want), sorted(g[1:] for g in got) == sorted(want), got)
+        check("diagram_groups: every vector it names is legal",
+              all(check_flips(parse_dt("DT: [(10,6,2,4,12,8)]"), f) is None
+                  for f, _g, _o in groups_of("DT: [(10,6,2,4,12,8)]")))
+        text = report_text(analyze("DT: [(-4,), (-2,)]"))
+        check("report: the Hopf link's group is D2d, order 8 (the 3-D layout shows C1)",
+              "point group      : D2d" in text and "order            : 8 " in text, text[-400:])
+        text = report_text(bare)
+        check("report: a code of two diagrams names both groups with a flip vector",
+              "point group C2, order 2" in text and "point group Ci, order 2" in text, text[-400:])
+    else:
+        print("  [skip] dt_converter.py not found: exact groups of bare codes skipped")
+    check("diagram_groups: not told for a split code", diagram_groups([(4, 6, 2), (10, 12, 8)]) is None)
+    msg = raises(parse_dt, "DT: [(6,8 | 10,2,4)]")
+    check("parse_dt: a character that is no part of a number is refused",
+          msg is not None and "not an integer" in msg, msg)
+
     # 7. independent check with spherogram, when it is installed -------------
     try:
         from spherogram.codecs import DTcodec
@@ -2090,11 +2222,6 @@ def _cli_parse_error(dt, exc):
         return None
     try:
         comps = _parse_dt_body(code)
-        m = re.search(r"\[.*\]", code.strip(), re.DOTALL)
-        for k, g in enumerate(re.findall(r"\(([^()]*)\)", m.group(0) if m else ""), 1):
-            junk = re.sub(r"[-+]?\d+|[\s,]", "", g)
-            if junk:                           # the group reader skips it: say so
-                raise ValueError("component %d holds %r, which is not an integer" % (k, junk[:20]))
     except (ValueError, SyntaxError) as pe:
         msg = " ".join(str(pe).split())
         if re.fullmatch(r"Component \d+ of the DT code is empty\.", msg):
@@ -2112,6 +2239,10 @@ def _cli_parse_error(dt, exc):
     for k, comp in enumerate(comps, 1):
         if not comp:
             return "Component %d of the DT code is empty." % k
+    try:
+        build_tours(comps)                     # a repeated or missing label
+    except ValueError as pe:
+        return " ".join(str(pe).split())
     return None
 
 

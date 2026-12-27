@@ -56,7 +56,8 @@ perfectly good for headless work but cannot open a GUI.  A tool can also declare
 capability ``needs`` (the figure tool needs ``skimage``, which typically lives in
 the plain Python 3 rather than Sage); such a tool is steered to an interpreter
 that satisfies them for both its GUI and headless runs.  Override the choice with
-``--interp sage`` or ``--interp python``, and re-probe with ``--rescan``.
+``--interp sage`` or ``--interp python``, and re-probe with ``--rescan`` (before or
+after ``--list`` and ``--menu``).
 
 The window (2026-12-02: the toolkit's shared look, ``dtlink_ui.py``, a port of the
 AZBMOST design; without that file it runs unstyled) lists every tool with its icon,
@@ -1069,6 +1070,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     prefer = "auto"
     rescan = False
+    show = None                   # "list" or "menu", shown once every option is read
     # Launcher-level options may only appear before the tool name; everything
     # after the tool name belongs to the tool.
     while args and args[0].startswith("-"):
@@ -1078,11 +1080,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if opt in ("-l", "--list"):
             args.pop(0)
-            print_list(rescan)
-            return 0
+            show = "list"         # not printed yet: '--list --rescan' used to ignore --rescan
+            continue
         if opt == "--menu":
             args.pop(0)
-            return text_menu(prefer)
+            show = show or "menu"
+            continue
         if opt == "--rescan":
             rescan = True
             args.pop(0)
@@ -1104,6 +1107,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.stderr.write("error: unknown option '{}'\n\n".format(opt))
         print_usage(sys.stderr)
         return 2
+
+    if show == "list":
+        print_list(rescan)
+        return 0
+    if show == "menu":
+        if rescan:
+            interpreters(True)
+        return text_menu(prefer)
 
     if not args:
         if rescan:

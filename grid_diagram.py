@@ -265,6 +265,14 @@ comparison had already refused it.  The isometries come from the same SnapPy
 kernel call; every correct grid keeps its verdict and its text (the braid
 closures of all 2887 census diagrams, the self-test, the command line and
 the drawing script's grid-diagram layout on 17 test codes).
+
+2026-12-26 (still 1.1): SnapPy can miss the isometry between two exteriors of
+one link, so ``same_link`` asks again on re-triangulated copies before it
+says "NOT the DT link" (``_repeated_isometry_test``, audit_xyz's).  A code
+whose even labels are not 2, 4, ..., 2n ('DT: [(4,4,2)]') is named as such in
+one [error] line (a traceback with --same-diagram, a line about kinked codes
+without it), and an output file in a folder that does not exist is refused
+before the search, not after it.  Every other run is unchanged.
 """
 import argparse
 import ast
@@ -1173,10 +1181,19 @@ def _import_retrying(name):
 def _no_diagram_reason(dt_string):
     """dt_converter.no_diagram_reason of a bare DT text: the reason no
     diagram on the sphere has it, or None (also when the text does not parse
-    or dt_converter.py cannot be imported: the old path decides)."""
+    or dt_converter.py cannot be imported: the old path decides).  A code whose
+    even labels are not 2, 4, ..., 2n ('DT: [(4,4,2)]') is named as such: it
+    ended in a traceback with --same-diagram, and in a line about kinked codes
+    without it."""
     try:
         import dt_converter
-        return dt_converter.no_diagram_reason(parse_dt(dt_string))
+        comps = parse_dt(dt_string)
+        if any(len(c) for c in comps):
+            try:
+                dt_converter.validate_dt_components([c for c in comps if len(c)])
+            except dt_converter.ConversionError as exc:
+                return "%s is not a well-formed DT code (%s)" % (dt_string.strip(), exc)
+        return dt_converter.no_diagram_reason(comps)
     except Exception:  # noqa: BLE001
         return None
 
@@ -1579,6 +1596,30 @@ def _isometric_keeping_meridians(M, Mref):
     return True, any(i.extends_to_link() for i in isos)
 
 
+def _repeated_isometry_test(M, Mref, tries=6):
+    """``_isometric_keeping_meridians``, asked again before a "no" is believed
+    (2026-12-26; the same test as audit_xyz's).  SnapPy can find no isometry,
+    or not the one that keeps the meridians, between two exteriors of ONE
+    link: on a 30-crossing five-ring link with a symmetric exterior (volume
+    57.0091) about one question in twenty was answered so.  Every further
+    question is put to re-triangulated copies, and the first "yes" settles it
+    (an isometry is a proof); the first answer stands when ``tries`` answers
+    agree on "no".  Raises what the first question raises."""
+    first = _isometric_keeping_meridians(M, Mref)
+    if first[0] is not False and first[1] is not False:
+        return first
+    for _r in range(tries - 1):
+        A, B = M.copy(), Mref.copy()
+        A.randomize(); B.randomize()
+        try:
+            again = _isometric_keeping_meridians(A, B)
+        except Exception:  # noqa: BLE001 -- undecided this time
+            continue
+        if again[0] is not False and again[1] is not False:
+            return again
+    return first
+
+
 def same_link(G, ref_link, attempts=3, dt_string=None):
     """Does the grid diagram's link equal ``ref_link``?  Returns (verdict, how):
     True / False / None (undecided).  First SnapPy's isometry test of the
@@ -1602,7 +1643,7 @@ def same_link(G, ref_link, attempts=3, dt_string=None):
         Mref = ref_link.exterior()
         for _ in range(attempts):
             try:
-                iso, keeps = _isometric_keeping_meridians(M, Mref)
+                iso, keeps = _repeated_isometry_test(M, Mref)
                 if iso is True and keeps is False:
                     # 2026-11-02: isometric exteriors, but no isometry takes
                     # meridians to meridians -- another link, same exterior
@@ -3318,6 +3359,31 @@ def _selftest_kinks(quiet=False):
         and "false or undrawn crossing(s)" in lines[0] and "spherogram" not in lines[0],
         "CLI --same-diagram on a kinked code whose tutte drawing has false crossings: one [error] "
         "line naming the router (%s)" % (lines[0][:50] if lines else rc))
+    # 2026-12-26: a "no" of SnapPy's isometry test is asked again before it is believed
+    class _Copy(object):
+        def copy(self):
+            return self
+
+        def randomize(self):
+            pass
+    saved = globals()["_isometric_keeping_meridians"]
+    try:
+        outcomes = []
+        for script in ([(True, True)], [(False, None), (True, False), (True, True)], [(False, None)],
+                       [(True, False)]):
+            asked = []
+
+            def fake(_M, _Mref, script=script, asked=asked):
+                asked.append(1)
+                return script[min(len(asked), len(script)) - 1]
+            globals()["_isometric_keeping_meridians"] = fake
+            outcomes.append((_repeated_isometry_test(_Copy(), _Copy()), len(asked)))
+    finally:
+        globals()["_isometric_keeping_meridians"] = saved
+    chk(outcomes == [((True, True), 1), ((True, True), 3), ((False, None), 6), ((True, False), 6)],
+        "the isometry question is repeated until a yes, or six times (%s)" % outcomes)
+    v = _no_diagram_reason("DT: [(4,4,2)]")
+    chk(v is not None and "is not a well-formed DT code" in v, "a repeated label is named (%s)" % v)
     return fails[0]
 
 
@@ -3392,6 +3458,11 @@ def main(argv=None):
 def _main(args, ap):
     msgs = []
     info = {}
+    for flag, path in (("--figure", args.figure), ("--xyz", args.xyz), ("--json", args.json)):
+        folder = os.path.dirname(path) if path else ""
+        if folder and not os.path.isdir(folder):     # said before the search, not after it
+            raise _user_facing(ValueError("the folder %s of %s %s does not exist; create it or name "
+                                          "another file" % (folder, flag, path)))
     if args.grid:
         G = parse_notation(args.grid)
         msgs.append("[grid] %d x %d grid diagram read from the notation." % (G.n, G.n))

@@ -180,6 +180,19 @@ What is new in V4.1
   Where the message is shown inside a result -- ``--demo``'s title on such a
   code with a vector ('SnapPy could not read source DT: ...') -- the new
   text shows there.
+* (2026-12-26) Component colours are kept through SnapPy's simplification in
+  more cases.  An unknotted ring has the signature '1' where it crosses
+  itself and 'jones:n/a' where it does not, so where another ring crosses
+  itself after the simplification (the Whitehead link) nothing matched and
+  every colour was dropped; on a few connected sums a wrong ring matched.
+  Unknotted rings now count as alike, and an isometry of the two exteriors
+  that keeps orientation and meridians, or the links that two rings form,
+  decide which is which (``_match_components``).  Rings that these do not
+  tell apart stay unmatched, and a unique old match is kept unless they show
+  it to be wrong.  ``link_to_dt_flips`` no longer tries sign and
+  flip variants of a pair that does not verify: such a variant can be the
+  mirror image, and spherogram's own pair verified on all of 56,000 random
+  diagrams.  Every other result is unchanged.
 * Imports ``draw_dt_original_labelsV5_10.py``.
 
 What is new in V4.0
@@ -794,37 +807,32 @@ def link_to_dt_flips(link) -> Tuple[List[Tuple[int, ...]], List[bool]]:
     and VERIFIED: the vector must pass ``check_flips`` and its crossing signs
     must sum to the link's writhe, with one DT component per link component.
 
-    spherogram's ``DT_code(flips=True)`` can emit a pair that describes no
-    diagram (Invariant 10, bug 1: split diagrams with a one-crossing
-    component); then the code and its sign-negation are tried with the given
-    and the complemented vector, as ``dt_converter.link_to_dt`` does, but
-    checked in pure Python so kinked realisations spherogram's decoder cannot
-    rebuild are still accepted.  The flips always belong to spherogram's OWN
-    re-encoded code.  ``comps`` is ``[]`` for a link with no crossings (then
-    ``flips`` is ``[]``).  ValueError when no candidate verifies."""
+    The pair is the one ``DT_code(flips=True)`` emits, checked in pure Python,
+    so a kinked realisation that spherogram's own decoder cannot rebuild is
+    accepted.  2026-12-26: a pair that did not verify used to be "repaired" by
+    trying the negated code and the complemented vector, which for a writhe of
+    0 can be the MIRROR IMAGE; spherogram's pair verified on every one of
+    56,000 random diagrams, so nothing else is tried.  The flips always belong
+    to spherogram's OWN re-encoded code.  ``comps`` is ``[]`` for a link with
+    no crossings (then ``flips`` is ``[]``).  ValueError when the pair does
+    not describe the diagram."""
     raw, raw_flips = link.DT_code(flips=True)
     comps = [tuple(int(x) for x in comp) for comp in (_as_seq(raw) or [])]
     flips = [bool(f) for f in raw_flips]
     want_writhe = int(link.writhe())
     want_comps = len(link.link_components)
-    negated = [tuple(-x for x in comp) for comp in comps]
-    inverted = [not f for f in flips]
-    for cand_comps, cand_flips in ((comps, flips), (comps, inverted),
-                                   (negated, flips), (negated, inverted)):
-        try:
-            check_flips(cand_comps, cand_flips)
-        except ValueError:
-            continue
-        if sum(flips_crossing_signs(cand_comps, cand_flips)) != want_writhe:
-            continue
-        if sum(1 for comp in cand_comps if comp) != want_comps:
-            continue
-        return [tuple(comp) for comp in cand_comps], list(cand_flips)
-    raise ValueError(
-        "spherogram emitted %s with flip vector %s for a %d-component diagram "
-        "of writhe %d, and no sign or flip variant of it describes that "
-        "diagram" % (dt_to_string(comps), _bits_text(flips), want_comps,
-                     want_writhe))
+    try:
+        check_flips(comps, flips)
+        described = (sum(flips_crossing_signs(comps, flips)) == want_writhe
+                     and sum(1 for comp in comps if comp) == want_comps)
+    except ValueError:
+        described = False
+    if not described:
+        raise ValueError(
+            "spherogram emitted %s with flip vector %s for a %d-component diagram "
+            "of writhe %d, which they do not describe"
+            % (dt_to_string(comps), _bits_text(flips), want_comps, want_writhe))
+    return comps, flips
 
 
 def link_to_dt_flips_string(link) -> str:
@@ -2363,7 +2371,12 @@ def _snappy_linking_matrix(link) -> Optional[List[List[Fraction]]]:
 
 
 def _snappy_component_signatures(link) -> Optional[List[Optional[Tuple[str, str, int]]]]:
-    """Return inexpensive per-component signatures, if SnapPy supports them."""
+    """Return inexpensive per-component signatures, if SnapPy supports them.
+
+    An unknotted component reads '1' when it crosses itself in the diagram
+    and 'jones:n/a' when it does not (spherogram gives a sublink without
+    crossings no Jones polynomial), so the signature also says which rings
+    cross themselves; ``_match_components`` allows for that."""
     try:
         n = len(link.link_components)
     except Exception:  # noqa: BLE001
@@ -2396,6 +2409,160 @@ def _signature_filter_available(source_sigs, simplified_sigs, c: int) -> bool:
     if len(source_sigs) != c or len(simplified_sigs) != c:
         return False
     return all(s is not None for s in source_sigs) and all(s is not None for s in simplified_sigs)
+
+
+def _component_maps_by_isometry(source, simplified) -> List[Tuple[int, ...]]:
+    """The maps ``simplified component -> source component`` given by the
+    orientation-preserving isometries of the two exteriors that take meridians
+    to meridians (2026-12-26): each is a homeomorphism of the 3-sphere taking
+    one link to the other, so each colours the simplified diagram correctly
+    (several when a symmetry of the link exchanges components).  Empty when the
+    exteriors are not hyperbolic or SnapPy cannot decide.  Cusp i of an
+    exterior is component i of the link."""
+    try:
+        A, B = simplified.exterior(), source.exterior()
+    except Exception:  # noqa: BLE001
+        return []
+    for _try in range(4):
+        maps = set()
+        try:
+            for iso in A.is_isometric_to(B, return_isometries=True):
+                m = iso.cusp_maps()[0]
+                if iso.extends_to_link() and m[0, 0] * m[1, 1] - m[0, 1] * m[1, 0] > 0:
+                    maps.add(tuple(int(k) for k in iso.cusp_images()))
+        except Exception:  # noqa: BLE001  -- undecided on these triangulations
+            maps = set()
+        if maps:
+            return sorted(maps)
+        A.randomize()
+        B.randomize()
+    return []
+
+
+def _labelings(source_matrix, simplified_matrix, source_sigs, simplified_sigs,
+               pairs=None, limit=2) -> List[Tuple[int, ...]]:
+    """At most ``limit`` maps ``simplified component -> source component``
+    that ``match_component_order`` would accept (2026-12-26), found by placing
+    one component after another: eight alike rings have 40,320 maps with 256
+    orientations each, and one more than one is all that has to be known.
+    ``pairs`` = (source, simplified), two results of ``_pair_classes``: the
+    links that two components form must agree too."""
+    c = len(source_matrix)
+    found: List[Tuple[int, ...]] = []
+
+    def oriented(perm):
+        """Do the linking numbers agree for some orientation of the components?"""
+        sign: Dict[int, int] = {}
+        for start in range(c):
+            if start in sign:
+                continue
+            sign[start], queue = 1, [start]
+            while queue:
+                i = queue.pop()
+                for j in range(c):
+                    x = _as_fraction(simplified_matrix[i][j])
+                    if i == j or x == 0:
+                        continue
+                    want = sign[i] * (1 if x == _as_fraction(source_matrix[perm[i]][perm[j]]) else -1)
+                    if j not in sign:
+                        sign[j] = want
+                        queue.append(j)
+                    elif sign[j] != want:
+                        return False
+        return True
+
+    def place(perm):
+        i = len(perm)
+        if i == c:
+            if oriented(perm):
+                found.append(tuple(perm))
+            return
+        for k in range(c):
+            if len(found) >= limit:
+                return
+            if k in perm or simplified_sigs[i] != source_sigs[k]:
+                continue
+            if all(abs(_as_fraction(simplified_matrix[j][i])) == abs(_as_fraction(source_matrix[q][k]))
+                   and (pairs is None or pairs[1][j, i] == pairs[0][q, k])
+                   for j, q in enumerate(perm)):
+                place(perm + [k])
+
+    place([])
+    return found
+
+
+def _pair_classes(link) -> Optional[Dict[Tuple[int, int], Tuple[int, ...]]]:
+    """For every two components the Jones polynomial of the link they form, up
+    to mirror image and orientation (dt_converter's ``_jones_class``); None
+    when it cannot be calculated."""
+    C = _dt_converter()
+    if C is None:
+        return None
+    out = {}
+    try:
+        for i, j in itertools.combinations(range(len(link.link_components)), 2):
+            pair = link.sublink([i, j])
+            for _ in range(3):
+                pair.simplify("global")
+            comps, flips = C.link_to_dt(pair) if pair.crossings else ([(2,)], [False])
+            free = 2 - len(pair.link_components) if pair.crossings else 1
+            out[i, j] = out[j, i] = C._jones_class(comps, flips, split=free)
+    except Exception:  # noqa: BLE001
+        return None
+    return out
+
+
+def _match_components(source, simplified, source_matrix, simplified_matrix,
+                      source_sigs, simplified_sigs) -> "ComponentMatchResult":
+    """``match_component_order`` for the links before and after simplifying.
+
+    2026-12-26: a ring that crosses itself in one diagram and not in the other
+    had two different signatures (``_snappy_component_signatures``), so no
+    permutation matched and the colours were lost, or, rarely, a wrong one was
+    the only one left.  Where the signatures say which rings cross themselves,
+    unknotted rings are now taken as alike too.  If this leaves several
+    labelings, an isometry of the exteriors decides, or, where there is none,
+    the links that two rings form.  The old match is kept where it is the only
+    one unless one of the two shows it to be wrong."""
+    match = match_component_order(source_matrix, simplified_matrix,
+                                  source_sigs, simplified_sigs)
+
+    def alike(sigs):
+        return sigs and [("component", "1", 0) if s is not None and s[2] == 0 else s
+                         for s in sigs]
+    a, b = alike(source_sigs), alike(simplified_sigs)
+    if (match.status not in ("unique", "no-match") or (a == source_sigs and b == simplified_sigs)
+            or not _signature_filter_available(a, b, len(source_matrix))):
+        return match
+    old = match.unique_permutations[0] if match.status == "unique" else None
+
+    def unique(perm, how):
+        return match if perm == old else ComponentMatchResult(
+            status="unique", message=how, mapping=dict(enumerate(perm)),
+            unique_permutations=[perm], used_signatures=True)
+
+    found = _labelings(source_matrix, simplified_matrix, a, b)
+    if len(found) < 2:
+        return (unique(found[0], "unique component matching by linking matrix + component signatures")
+                if found else match)
+    maps = [m for m in _component_maps_by_isometry(source, simplified)
+            if all(b[i] == a[k] for i, k in enumerate(m))]
+    if maps:
+        return unique(old if old in maps else maps[0],
+                      "component matching by an isometry of the link exteriors")
+    if len(a) > 2:
+        pairs = _pair_classes(source), _pair_classes(simplified)
+        if None not in pairs:
+            found = _labelings(source_matrix, simplified_matrix, a, b, pairs)
+            if len(found) == 1:
+                return unique(found[0], "component matching by the links that two components form")
+            if old is not None and any(pairs[1][i, j] != pairs[0][old[i], old[j]]
+                                       for i, j in itertools.combinations(range(len(old)), 2)):
+                old = None
+    return match if old is not None else ComponentMatchResult(
+        status="ambiguous",
+        message="several component labelings have identical invariant data",
+        unique_permutations=found, used_signatures=True)
 
 
 def match_component_order(
@@ -3005,7 +3172,7 @@ def snappy_global_simplification(
         result["error"] = "SnapPy simplification failed: %s" % exc
         return result
 
-    match = match_component_order(source_matrix, simplified_matrix, source_sigs, simplified_sigs)
+    match = _match_components(L0, Ls, source_matrix, simplified_matrix, source_sigs, simplified_sigs)
     if source_components != result.get("simplified_components"):
         match = ComponentMatchResult(
             status="component-count-mismatch",

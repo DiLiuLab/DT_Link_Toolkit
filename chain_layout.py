@@ -122,6 +122,13 @@ whose message named a per-process object address ('<ast.Name object at
 0x...>').  Only asked after the drawing script has raised a ValueError that
 is not user-facing, so every code that was read is unchanged.
 
+Still 1.1 (2026-12-26): the symmetrisation no longer stops with a shape
+mismatch when one of two partner rings keeps a point that cannot be deleted
+safely (the 3-ring chain 'DT: [(6,8),(4,),(2,)]'): the ring is resampled
+again, or points are added on both curves, until the counts agree
+(``_equal_partner_counts``).  An --xyz file in a folder that does not exist
+is refused before the relaxation.  Every other chain is unchanged.
+
 When the signs are MIXED the diagram is not prime (a chain of simply
 linked rings is a connected sum of Hopf links) and its summands can be
 reflected independently, so no global reflection can match.  If the
@@ -1017,14 +1024,17 @@ def resample_component(P, closed, spacing, others_tree, others_P, others_Q, keep
     return pts[alive], refused
 
 
-def certified_resample(polys, closed, spacing, keeps=None, counts=None):
+def certified_resample(polys, closed, spacing, keeps=None, counts=None, only=None):
     """certified_resample over all components (each against the current
-    state of all the others).  Returns (polys, refused deletions)."""
+    state of all the others), or over those listed in ``only``.  Returns
+    (polys, refused deletions)."""
     polys = [np.asarray(p, float) for p in polys]
     keeps = keeps or [()] * len(polys)
     out = list(polys)
     refused_total = 0
     for ci in range(len(polys)):
+        if only is not None and ci not in only:
+            continue
         P0, Q0 = [], []
         for cj, p in enumerate(out):
             if cj == ci:
@@ -2184,6 +2194,42 @@ def symmetrize_once(comps, M, cen, perm):
     return new, info
 
 
+def _add_points(P, k):
+    """The closed polygon P with k points added, each at the middle of the
+    longest segment left: the curve itself does not move."""
+    P = [np.asarray(p, float) for p in P]
+    for _ in range(int(k)):
+        seg = [float(np.linalg.norm(P[(i + 1) % len(P)] - P[i])) for i in range(len(P))]
+        i = int(np.argmax(seg))
+        P.insert(i + 1, 0.5 * (P[i] + P[(i + 1) % len(P)]))
+    return np.array(P)
+
+
+def _equal_partner_counts(comps, counts, fine, multiple):
+    """Partner rings (i and n-1-i) are averaged vertex by vertex, so they need
+    the same number of points.  certified_resample keeps an old vertex whose
+    deletion it cannot certify, which left one ring a point longer than its
+    partner and ended in a shape mismatch (the 3-ring chain 'DT: [(6,8),(4,),
+    (2,)]').  Such a ring is resampled again, up to three times; if it still
+    differs, points are added on the shorter curve (both to the next multiple
+    of ``multiple``).  Rings that agree are returned untouched."""
+    n = len(comps)
+    comps = list(comps)
+    for i in range(n // 2):
+        j = n - 1 - i
+        for _try in range(3):
+            if len(comps[i]) == len(comps[j]):
+                break
+            comps, _ref = certified_resample(comps, [True] * n, fine, counts=counts,
+                                             only=[k for k in (i, j) if len(comps[k]) != counts[k]])
+        if len(comps[i]) != len(comps[j]):
+            m = max(len(comps[i]), len(comps[j]))
+            m += (-m) % int(multiple)
+            for k in (i, j):
+                comps[k] = _add_points(comps[k], m - len(comps[k]))
+    return comps
+
+
 def _sym_run(comps, ops, fine, iters=1, count_multiple=2):
     """Equal, even point counts for partners; then, ``iters`` times, for each
     operation: average every ring with its partner's image and move there
@@ -2201,6 +2247,7 @@ def _sym_run(comps, ops, fine, iters=1, count_multiple=2):
         m += (-m) % int(count_multiple)
         counts.append(m)
     comps, ref = certified_resample(comps, [True] * n, fine, counts=counts)
+    comps = _equal_partner_counts(comps, counts, fine, count_multiple)
     report = dict(resample_refused=ref, counts=[len(c) for c in comps], steps=[])
     cen, ax, e1, e2 = frame(comps)
     cur = Curves(comps, [True] * n)
@@ -4126,6 +4173,19 @@ def run_selftest(quiet=False, full=False):
     check(got == [True, False, True, False, True, True],
           "triangle test: in-plane crossing, in-plane miss, piercing, parallel off-plane, "
           "in-plane entering, in-plane inside -> %s" % got)
+    # 1b. partner rings end with the same number of points, on the same curves (2026-12-26)
+    ang = lambda m: np.linspace(0, 2 * np.pi, m, endpoint=False)     # noqa: E731
+    ring = lambda m, z: np.c_[10 * np.cos(ang(m)), 10 * np.sin(ang(m)), np.full(m, float(z))]     # noqa: E731
+    trio = [ring(43, 0), ring(60, 30), ring(40, 60)]
+    even = _equal_partner_counts(trio, [40, 60, 40], 1.0, 2)
+    same = _equal_partner_counts([ring(40, 0), ring(60, 30), ring(40, 60)], [40, 60, 40], 1.0, 2)
+    more = _add_points(trio[2], 4)
+    check(len(even[0]) == len(even[2]) and np.array_equal(even[1], trio[1])
+          and all(np.array_equal(a, b) for a, b in zip(same, (ring(40, 0), ring(60, 30), ring(40, 60)))),
+          "partner rings get equal point counts (43 / 40 -> %d / %d), equal ones are untouched"
+          % (len(even[0]), len(even[2])))
+    check(len(more) == 44 and all(any(np.allclose(p, q, atol=1e-12) for q in more) for p in trio[2]),
+          "points added to a ring keep every old point (40 -> %d)" % len(more))
     # 2. refusals
     for name, dt, extra, needle in (("trefoil", TREFOIL, (), "not a linear chain"),
                                     ("4BL", FOUR_BL, (), "not a linear chain"),
@@ -4452,6 +4512,11 @@ def main(argv=None):
         return 0 if run_selftest(quiet=a.quiet, full=a.full) else 1
     if not a.dt:
         ap.error("--dt is required (or --selftest)")
+    folder = os.path.dirname(a.xyz) if a.xyz else ""
+    if folder and not os.path.isdir(folder):        # said before the relaxation, not after it
+        print("[error] the folder %s of --xyz %s does not exist; create it or name another file"
+              % (folder, a.xyz), file=sys.stderr)
+        return 1
     # 'auto' starts from the elliptical drawing (and falls back to the others)
     try:
         data = _prepare(a.dt, ELLIPSE_ARGS)

@@ -34,9 +34,10 @@ after a rotation or an in-plane mirror -- 16 drawings collapse to 9.
 
 Two punctures give the same picture exactly when a symmetry of the diagram
 carries one punctured face to the other, so the grouping is done combinatorially
-and exactly (marked-graph isomorphism), not by comparing the drawings.  On the
-four project diagrams the number of panels is faces / |symmetry group| -- 4, 8,
-8 and 16 out of 16 faces for the rosette, Balanced, Offset and Lopsided clasps.
+and exactly (marked-graph isomorphism), not by comparing the drawings.  The
+four diagrams of the four-component 4-BL link have 16 faces each; the rosette,
+Balanced, Offset and Lopsided clasps give 3, 6, 8 and 9 panels.  With
+--distinguish-chirality the number is faces / |symmetry group|: 4, 8, 8 and 16.
 
 A DT code may carry its flip vector -- 'DT: [(10, 6, 2, 4, 12, 8)], [0,1,0,0,0,1]'
 (spherogram's DT_code(flips=True); one bit per crossing, bit k for the crossing
@@ -65,7 +66,10 @@ other spellings), without the per-process object address the old line named
 unchanged.  Still 1.1 (2026-12-02): the window wears the toolkit's shared look
 (dtlink_ui.py, the AZBMOST design): a header, cards, round "?" buttons whose
 texts open in a help window (they were message boxes), a coloured log and a
-footer with Run; every field, value and atlas are unchanged.
+footer with Run; every field, value and atlas are unchanged.  Still 1.1
+(2026-12-26): an output file in a folder that does not exist is refused before
+the layouts are calculated (it ended in a traceback after them), and the window
+gives an input error in one line, as the command line does.
 
 Drawing settings follow the "Write raw-grouping figure" option in
 score_diagramV2_6.py -- shaped-tutte layout, ellipse boundary, aspect 1.0,
@@ -1685,6 +1689,11 @@ def run_pipeline(args, log=print):
                    "   <- default puncture" if r["key"] == dkey else ""))
         return None
 
+    for flag, path in (("--svg", getattr(args, "svg", None)), ("--json", getattr(args, "json", None))):
+        folder = os.path.dirname((path or "").strip())
+        if folder and not os.path.isdir(folder):    # said before the layouts, not after them
+            raise ValueError("the folder %s of %s %s does not exist; create it or name another file"
+                             % (folder, flag, path))
     raw_dc = getattr(args, "decompress", DEFAULT_DECOMPRESS)
     auto = str(raw_dc).strip().lower() == "auto"
     tutte_extra = {"com_expand": float(getattr(args, "com_expand", 0.0) or 0.0)}
@@ -1992,6 +2001,8 @@ def launch_gui(defaults=None):
             try:
                 run_pipeline(a, log=lambda s="": q.put(str(s) + "\n"))
                 q.put("\n===== done =====\n")
+            except ValueError as exc:       # 2026-12-26: one line, as on the command line
+                q.put("ERROR: %s\n" % exc)
             except Exception as exc:  # noqa: BLE001
                 import traceback
                 q.put("ERROR: %s\n%s\n" % (exc, traceback.format_exc()))

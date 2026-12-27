@@ -3,6 +3,29 @@
 """
 score_diagramV2_6.py  --  Comprehensive diagram explorer for a single link.
 
+Still V2.6 (2026-12-26: wrong results that came without a message)
+------------------------------------------------------------------
+* A checkpoint file belongs to ONE link.  The default name, chainV2.jsonl, is the same for every link, and a run of a
+  bare code pooled whatever codes the file held with its own: after a run of the trefoil, the figure-eight knot in the
+  same folder was reported with the trefoil's diagram, exit 0.  One stored code of every diagram is now compared with
+  --dt before anything is calculated -- the Jones polynomials and linking numbers, then the exteriors and their
+  2-fold covers (_check_checkpoint_link) -- and the file of another link ends the run in one [error] line.  Where
+  these cannot tell two connected sums apart and harvests from both do not meet in one diagram, a [warn] says so.
+* A bare code that spherogram takes for a link NAME -- without 'DT:', with Unicode minus signs, a line break or a space
+  at the end -- harvested nothing and left the root as the only diagram, exit 0.  It is handed on in the form
+  spherogram reads (_harvest_spelling), and so is one whose one-crossing components are typed without their comma,
+  'DT: [(-4), (-2)]' (_with_commas).  A kinked code its decoder cannot read is harvested from the same diagram with a
+  legal flip vector, said in a [note] (_legal_start).
+* Above --canonical-limit a diagram and its mirror image are one class again (_dedup_bare compares them by VF2); they
+  counted as two, so the number of diagrams depended on the limit.
+* --check trusted the signature, which different diagrams can share, and could report a diagram as sampled that had
+  not been found; VF2 confirms every match now (check_sampled).
+* A resumed run gave its first new code the number of the last stored one, and the next reading of the file lost that
+  code.
+* One [error] line, before the run, for a code whose labels are repeated or missing and for an output file in a folder
+  that does not exist (both ended in a traceback, the second after the whole calculation).  The metric_legend sheet
+  and the figure footnote describe no particular link any more.  Every other run is unchanged.
+
 Still V2.6 (2026-12-02: the shared look)
 ----------------------------------------
 * The window wears the toolkit's shared look, dtlink_ui.py (the DT Link Toolkit's port of the AZBMOST design, at the user's request: "Based on our recent UI improvement of the AZBMOST package as a reference, pls also improve this current project's DT_Link tools package"): a header, cards (Diagram, Search, Output files, Raw-grouping figure, Check DT codes), round
@@ -667,6 +690,18 @@ def _without_comment(dt):
     except ValueError:
         return dt
     return code if (flips is None and code != str(dt)) else dt
+
+
+def _with_commas(dt):
+    """DT text whose one-crossing components are typed without their comma ('DT: [(-4), (-2)]'), with the commas
+    (2026-12-26); any other text comes back as given.  Python reads '(-4)' as a number, so the drawing script's
+    parse_dt and spherogram see ONE component there and canonical_dt two: the harvest failed in every call, and the
+    parts of a run disagreed on the code.  A code with a flip vector gets its commas in parse_dt_flips."""
+    if _has_flips(dt):
+        return dt
+    text = DDOL._normalize_dt_text(str(dt))
+    respelled = DDOL._respell_singletons(text)
+    return dt if respelled == text else respelled
 
 
 def _crossingless(dt):
@@ -2631,6 +2666,48 @@ def _check_root_text(dt0):
         raise err
 
 
+def _check_root_well_formed(dt0):
+    """2026-12-26: refuse, in one line, a BARE root whose list parses but is no DT code ('DT: [(4,4,2)]', a repeated
+    label): the harvest found nothing and '--rounds 0' went straight to dedup, and both ended in the drawing script's
+    traceback.  Asked of the drawing script itself (build_model, which every later step calls), so no root that ran
+    is refused; the reason is dt_converter's where it has one (_malformed_reason).  Text that does not parse, a code
+    with a flip vector and one with an empty component keep their own errors.  The legacy chain says it in its own
+    line (_unreadable_bare_error)."""
+    if _has_flips(dt0) or _empty_component(dt0) is not None:
+        return
+    text = _without_comment(str(dt0))
+    try:
+        comps = DDOL.parse_dt(text)
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        DDOL.build_model(comps)
+    except Exception as exc:  # noqa: BLE001
+        err = ValueError("%s is not a well-formed DT code (%s), so there is nothing to harvest or score; check the "
+                         "code" % (text, _malformed_reason(text) or str(exc)))
+        err.user_facing = True
+        raise err
+
+
+def _check_output_folders(args):
+    """2026-12-26: refuse, in one line and before the harvest, an output file whose folder does not exist.  Every
+    writer opened its file at the end of the run, so a mistyped folder ended a long run in a traceback and lost it.
+    The folder of --checkpoint may be missing when nothing is written there: a harvest with --rounds 0 of a bare root."""
+    for flag, path in (("--checkpoint", args.checkpoint), ("--xlsx", None if args.generate_only else args.xlsx),
+                       ("--svg", None if args.generate_only else args.svg),
+                       ("--raw-svg", None if args.generate_only else getattr(args, "raw_svg", None)),
+                       ("--json", None if args.generate_only else args.json)):
+        folder = os.path.dirname(str(path)) if path else ""
+        if folder and not os.path.isdir(folder):
+            if (flag == "--checkpoint" and getattr(args, "rounds", None) == 0
+                    and not getattr(args, "legacy_chain", False) and not _has_flips(_gated_root(args.dt))):
+                continue
+            err = ValueError("the folder %s of %s %s does not exist; create it or name another file"
+                             % (folder, flag, path))
+            err.user_facing = True
+            raise err
+
+
 def _check_root_realisable(dt0):
     """2026-10-19 (round 4): refuse, in one line, a BARE root that no diagram on the sphere has -- no flip vector
     makes it planar (link_engine.no_diagram_reason: dt_converter's exact planarity test of the code's crossing
@@ -2686,6 +2763,380 @@ def _root_text(dt0, flips_run):
     if flips_run:
         return _flips_text(*_dt_parts(dt0))
     return _without_comment(dt0)
+
+
+def _harvest_spelling(dt0):
+    """The bare root as the harvest hands it to spherogram (2026-12-26).  Link(text) reads a DT code only in one exact
+    form (_SPHEROGRAM_DT_FORM) and looks any other text up as a link NAME: a root copied without its 'DT:' prefix,
+    with Unicode minus signs, a line break or a trailing space made every call harvest nothing ([warn] lines only),
+    and the run then scored the root alone, exit 0.  A root that the scorer itself reads (the drawing script's
+    parse_dt) is now written in that form.  Unchanged: text spherogram reads as it is, text the scorer cannot parse
+    and a code with an empty component (refused later, quoted as typed), and a code with a flip vector."""
+    text = str(dt0)
+    if _has_flips(text) or not _spherogram_form_issues(text) or _empty_component(text) is not None:
+        return dt0
+    try:
+        return LE.dt_to_string(DDOL.parse_dt(text))
+    except Exception:  # noqa: BLE001
+        return dt0
+
+
+def _legal_start(dt):
+    """A BARE code that spherogram's decoder cannot read, with a legal flip vector it builds
+    (link_engine.buildable_legal_flips; 2026-12-26), for a code the composite gate does not flag: all its realisations
+    are one link up to mirror image.  None for a flagged code (_gated_root has already looked for its reading) and
+    where no vector builds."""
+    import snappy
+    find = getattr(LE, "buildable_legal_flips", None)
+    if not callable(find) or _has_flips(dt) or _composite_gate(dt)[0]:
+        return None
+    try:
+        text = _without_comment(str(dt))
+        flips, _how = find([tuple(int(x) for x in c) for c in DDOL.parse_dt(text)])
+        if not flips:
+            return None
+        code = format_dt_flips(text, flips)
+        LE.link_from_dt(snappy, code)
+        return code
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _start_link(snappy, dt):
+    """_link_of(dt), or the link of _legal_start's code where spherogram cannot read the bare code."""
+    try:
+        return _link_of(snappy, dt)
+    except Exception:  # noqa: BLE001
+        code = _legal_start(dt)
+        if code is None:
+            raise
+        return _link_of(snappy, code)
+
+
+# --------------------------------------------------------------------------- #
+#  A checkpoint holds the codes of ONE link (2026-12-26).  The harvest pools the
+#  stored codes with its own, and the default file name is the same for every
+#  link, so a bare run in the folder of another link's run reported that other
+#  link's diagrams (a run with a flip vector compared its root alone).  Before
+#  anything is calculated, the link of --dt is compared with one stored code of
+#  every diagram in the file; a difference ends the run in one line.
+# --------------------------------------------------------------------------- #
+def _link_code(dt):
+    """`dt` for the comparison of links: the code itself where the scorer reads it, else -- a link name or an
+    alphabetical code, which the harvest takes because spherogram reads it -- the code of spherogram's diagram (with
+    its flip vector where the harvest would keep one)."""
+    try:
+        DDOL.parse_dt(_without_comment(_dt_parts(dt)[0]))
+        return dt
+    except Exception:  # noqa: BLE001
+        import snappy
+        code = LE.link_to_dt_flips_string(_link_of(snappy, dt))
+        return code if _composite_gate(code)[0] else _dt_parts(code)[0]
+
+
+_LINK_CLASSES = {}
+
+
+def _link_classes(dt):
+    """_link_classes_of(dt), calculated once per code; a failure (a code beyond dt_converter's bounds) is kept too."""
+    if dt not in _LINK_CLASSES:
+        try:
+            _LINK_CLASSES[dt] = _link_classes_of(dt)
+        except Exception as exc:  # noqa: BLE001
+            _LINK_CLASSES[dt] = ValueError(str(exc))
+    if isinstance(_LINK_CLASSES[dt], ValueError):
+        raise _LINK_CLASSES[dt]
+    return _LINK_CLASSES[dt]
+
+
+def _linking_class(comps, flips):
+    """The linking numbers of a realisation without their signs, which mirror images and orientations change: for
+    every ring that is linked with another one the sorted values, sorted."""
+    ring, total = {}, 0
+    for i, c in enumerate(comps):
+        for label in range(total + 1, total + 2 * len(c) + 1):
+            ring[label] = i
+        total += 2 * len(c)
+    lk = {}
+    evens = [abs(x) for c in comps for x in c]
+    for k, sign in enumerate(_converter().flips_crossing_signs(comps, flips)):
+        i, j = sorted((ring[2 * k + 1], ring[evens[k]]))
+        if i != j:
+            lk[i, j] = lk.get((i, j), 0) + sign
+    rows = [sorted(abs(v) // 2 for pair, v in lk.items() if v and i in pair) for i in range(len(comps))]
+    return tuple(sorted(tuple(r) for r in rows if r))
+
+
+def _link_classes_of(dt):
+    """(what the links that a code can name are compared by, number of its components with crossings): pairs of
+    dt_converter._jones_class -- the coefficients of the Jones polynomial up to mirror image and orientation -- and
+    _linking_class.  A code with a flip vector and a bare prime code name one link up to mirror image; the parts of a
+    bare composite code can be reflected separately, which gives up to 64 readings (ValueError beyond).  A code
+    without crossings is an unlink, whose rings _with_split_unknots counts."""
+    C = _converter()
+    bare, flips = _dt_parts(dt)
+    comps = [tuple(int(x) for x in c) for c in DDOL.parse_dt(_without_comment(bare)) if len(c)]
+    if not comps:
+        return {((1,), ())}, 1
+    readings = [flips]
+    if flips is None:
+        base = C.legal_flips(comps)
+        if base is None:
+            raise ValueError("no diagram on the sphere has the code")
+        readings = [[bool(f) for f in base]]
+        if _composite_gate(dt)[0]:
+            atoms = [sorted(atom) for atom in C._reflection_atoms(C.dt_walk(comps))[1]]
+            if len(atoms) > 7:
+                raise ValueError("too many readings")
+            for atom in atoms[1:]:
+                readings += [[f != (k in atom) for k, f in enumerate(r)] for r in readings]
+    return {(C._jones_class(comps, [bool(f) for f in r]), _linking_class(comps, r)) for r in readings}, len(comps)
+
+
+def _with_split_unknots(jones_class, k):
+    """A Jones class times k split unknots, a factor -(t^(1/2) + t^(-1/2)) each: spherogram drops a component left
+    without crossings, so harvested codes can have fewer components than the root."""
+    c = tuple(jones_class)
+    for _ in range(max(0, k)):
+        c = tuple(-(a + b) for a, b in zip(c + (0, 0), (0, 0) + c))
+    return min(c, c[::-1])
+
+
+def _exterior_of(dt):
+    """The exterior M of a code's link and whether it is hyperbolic: (M, True) with a positively oriented structure,
+    (M, False) when SnapPy finds no structure at all on ten triangulations of a simplified diagram's exterior (a torus
+    link, a connected sum, 4-BL), (M, None) when it cannot tell; (None, None) when a ring has come free of the rest
+    (it leaves no cusp) or spherogram cannot build the link."""
+    import snappy
+    seen, M = False, None
+    try:
+        L = _start_link(snappy, dt).copy()
+        n = len(L.link_components)
+        L.simplify("global")
+        if not L.crossings or len(L.link_components) != n:
+            return None, None
+        M = L.exterior()
+        for _ in range(10):
+            kind = M.solution_type()
+            if kind == "all tetrahedra positively oriented":
+                return M, True
+            seen = seen or "negatively oriented" in kind
+            M.randomize()
+    except Exception:  # noqa: BLE001
+        return M, None
+    return M, None if seen else False
+
+
+def _double_covers(dt):
+    """The homology groups of the 2-fold covers of the exterior of a code's link, sorted: an invariant that needs no
+    hyperbolic structure (it tells the two iterated Bing doubles with six rings apart).  A cover belongs to a set of
+    rings, those whose meridians do not lift: every set up to six rings, above that the sets of one or two rings.
+    Calculated from the Wirtinger presentation of the simplified diagram; SnapPy's covers() gives the same groups, but
+    on eight rings its simplification of the fundamental group can run for hours.  None when a ring has come free of
+    the rest or the calculation fails."""
+    import itertools
+    import snappy
+    try:
+        from snappy.pari import pari
+        C = _converter()
+        L = _start_link(snappy, dt).copy()
+        n = len(L.link_components)
+        L.simplify("global")
+        if len(L.link_components) != n:
+            return None
+        diagram = C.Diagram(*C.link_to_dt(L))
+        ring = {q: i for i, positions in enumerate(C.dt_walk(diagram.comps)[1]) for q in positions}
+        arc = {}                              # an arc runs from one under-pass to the next
+
+        def find(a):
+            while arc.setdefault(a, a) != a:
+                a = arc[a]
+            return a
+
+        crossings = C.oriented_pd(diagram)
+        for ui, uo, oi, oo, _sign in crossings:
+            find(ui), find(uo)
+            arc[find(oi)] = find(oo)
+        column = {a: k for k, a in enumerate(sorted({find(a) for a in list(arc)}))}
+        wide, groups = 2 * len(column), []
+        for size in range(1, (n if n <= 6 else 2) + 1):
+            for rings in itertools.combinations(range(n), size):
+                entries = [0] * (2 * len(crossings) * wide)
+                for row, (ui, uo, oi, _oo, sign) in enumerate(crossings):
+                    over, under = ring[oi] in rings, ring[ui] in rings
+                    # the Fox derivatives (alexander_minor's), t = the exchange of the two sheets of the cover
+                    for a, t, value in (((oi, False, 1), (oi, under, -1), (ui, over, 1), (uo, False, -1))
+                                        if sign > 0 else
+                                        ((oi, under, 1), (oi, False, -1), (ui, False, 1), (uo, over, -1))):
+                        for sheet in (0, 1):
+                            entries[(2 * row + sheet) * wide + 2 * column[find(a)] + (sheet ^ t)] += value
+                divisors = [abs(int(d)) for d in pari.matrix(2 * len(crossings), wide, entries).matsnf()]
+                groups.append((size, sorted(d for d in divisors if d > 1), wide - sum(1 for d in divisors if d)))
+        return sorted(groups)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _other_link(a, b, exteriors):
+    """(True, why) when the codes a and b are different links, up to mirror image and orientation; (False, None) when
+    they are proved to be one link; (None, None) when neither is shown.  Tests: the Jones polynomials (a component
+    without crossings is allowed for, _with_split_unknots) and the linking numbers; then the exteriors -- a hyperbolic
+    one against one that is not, or two hyperbolic ones by volume and an isometry that takes meridians to meridians.
+    `exteriors` caches the exteriors by code."""
+    try:
+        (ca, na), (cb, nb) = _link_classes(a), _link_classes(b)
+    except Exception:  # noqa: BLE001  -- too large for dt_converter's bounds: the exteriors decide
+        na = nb = None
+    else:
+        ca = {(_with_split_unknots(j, nb - na), lk) for j, lk in ca}
+        cb = {(_with_split_unknots(j, na - nb), lk) for j, lk in cb}
+        if not {j for j, _lk in ca} & {j for j, _lk in cb}:
+            return True, "their Jones polynomials differ, also up to mirror image and orientation"
+        if not ca & cb:
+            return True, "their linking numbers differ, also up to mirror image and orientation"
+    if na != nb:
+        return None, None
+    for dt in (a, b):
+        if dt not in exteriors:
+            exteriors[dt] = _exterior_of(dt)
+    (Ma, ha), (Mb, hb) = exteriors[a], exteriors[b]
+    if ha is None or hb is None or not (ha or hb):
+        return None, None
+    if ha != hb:
+        return True, "the exterior of only one of them is hyperbolic"
+    try:
+        va, vb = float(Ma.volume()), float(Mb.volume())
+        if abs(va - vb) > 1e-6:
+            return True, "the hyperbolic volumes of their exteriors differ (%.6f and %.6f)" % (va, vb)
+        Ma, Mb, isometric = Ma.copy(), Mb.copy(), False
+        for _ in range(8):                   # SnapPy misses an isometry now and then: a "no" is asked again
+            isometries = Ma.is_isometric_to(Mb, return_isometries=True)
+            if any(iso.extends_to_link() for iso in isometries):
+                return False, None
+            isometric = isometric or bool(isometries)
+            Ma.randomize()
+            Mb.randomize()
+        return True, ("their exteriors are isometric, but no isometry takes meridians to meridians" if isometric else
+                      "their exteriors have the same volume but are not isometric")
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
+def _harvest_index(dt, index, rounds):
+    """Add the minimal diagrams that a harvest of `rounds` rounds from a code finds, and the code itself, to `index`:
+    {signature: codes}, bare codes with their mirror images."""
+    import snappy
+    found = {dt}
+    try:
+        LE.backtrack_simplify(snappy, _start_link(snappy, dt), mode="global", rounds=rounds, steps=30,
+                              collect_minimal=found,
+                              **({"archive_flips": True} if _has_flips(dt) else dict(_AUTO_ARCHIVE)))
+    except Exception:  # noqa: BLE001
+        pass
+    for code in sorted(found):
+        try:
+            for image in ((code,) if _has_flips(code) or _crossingless(code) else (code, _mirror_dt(code))):
+                index.setdefault(_signature(image), []).append(code)
+        except Exception:  # noqa: BLE001
+            continue
+
+
+def _harvest_connects(root, dt, known):
+    """Do harvests from root and from dt meet in one diagram, up to mirror image?  `known` holds the diagrams that lead
+    to root; those of dt join them.  20, 60 and 200 rounds from either side (20 seldom lead from one minimal diagram
+    of 4-BL to all the others)."""
+    if _in_index(dt, known):
+        return True
+    own = {}
+    for rounds in (20, 60, 200):
+        if rounds > 20 or not known:
+            _harvest_index(root, known, rounds)
+        _harvest_index(dt, own, rounds)
+        if any(_in_index(codes[0], known) for codes in own.values()):
+            for sig, codes in own.items():
+                known.setdefault(sig, []).extend(codes)
+            return True
+    return False
+
+
+def _signature(dt):
+    """canonical_key, or one key for all codes without crossings."""
+    return "no crossings" if _crossingless(dt) else canonical_key(dt)
+
+
+def _in_index(dt, index):
+    """Is this very diagram, up to mirror image, in the index?  The signature of a bare code only buckets, so VF2
+    confirms it; that of a code with a flip vector is exact (_map_key)."""
+    try:
+        hits = index.get(_signature(dt), ())
+        return bool(hits) and (_has_flips(dt) or _crossingless(dt)
+                               or any(_same_diagram(h, dt) for h in hits if not _has_flips(h)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _check_checkpoint_link(checkpoint, stored, dt0):
+    """2026-12-26: refuse, in one line and before any calculation, a checkpoint that holds codes of another link than
+    dt0.  Compared: one stored code of every signature (canonical_key), so a file in which an older version pooled two
+    links is refused from either root; above 40 signatures the exteriors are compared for at most 40.  Codes that
+    agree print nothing.  Where the polynomials agree and no exterior is hyperbolic (torus links, connected sums, 4-BL),
+    the 2-fold covers of the exteriors are compared too (_double_covers, for at most 8 codes), and codes that agree in
+    them as well are taken for the link of dt0.  Two connected sums can agree in all of this (a summand whose
+    polynomial does not see its hand, 9_42), so a stored composite code is accepted when the file was started from the
+    diagram of dt0 (its first code) or when harvests from both codes meet in one diagram (_harvest_connects); otherwise
+    a [warn] names it.  The same holds for codes whose covers cannot be compared.  Text that neither the scorer nor
+    spherogram reads is refused here: the run would report the diagrams of the file for it."""
+    state, np_state = random.getstate(), np.random.get_state()
+    try:
+        try:
+            root = _link_code(dt0)
+        except Exception as exc:  # noqa: BLE001
+            raise _unparseable_error(dt0, _unparseable_reason(dt0) or _short(str(exc), 160))
+        reps = {}
+        for dt in stored:
+            try:
+                reps.setdefault(_signature(dt), dt)
+            except Exception:  # noqa: BLE001  -- not a DT code the scorer reads: dedup says so
+                continue
+        reps = [dt for dt in reps.values() if dt != root]
+        exteriors, covers, open_, agree = {}, {}, [], []
+        step = max(1, -(-len(reps) // 40))
+
+        def refuse(dt, why):
+            err = ValueError("checkpoint %s holds DT codes of another link than --dt (e.g. %s: %s), and this run "
+                             "would pool them with its own; give every link a file of its own with --checkpoint"
+                             % (checkpoint, dt, why))
+            err.user_facing = True
+            raise err
+
+        for k, dt in enumerate(reps):
+            other, why = _other_link(root, dt, exteriors if k % step == 0 else {root: (None, None), dt: (None, None)})
+            if other:
+                refuse(dt, why)
+            if other is None and k % step == 0:
+                agree.append(dt)
+        step = max(1, -(-len(agree) // 8))
+        for k, dt in enumerate(agree):
+            if k % step == 0:
+                for code in (root, dt):
+                    if code not in covers:
+                        covers[code] = _double_covers(code)
+                if None not in (covers[root], covers[dt]) and covers[root] != covers[dt]:
+                    refuse(dt, "the 2-fold covers of their exteriors have different homology groups")
+            if _composite_gate(root)[0] or _composite_gate(dt)[0] or None in (covers[root], covers.get(dt, ())):
+                open_.append(dt)
+        if not open_ or any(_in_index(stored[0], {_signature(r): [root]}) for r in
+                            ((root,) if _has_flips(root) or _crossingless(root) else (root, _mirror_dt(root)))):
+            return
+        known = {}
+        apart = next((dt for dt in open_ if not _harvest_connects(root, dt, known)), None)
+        if apart is not None:
+            print("  [warn] checkpoint %s could not be checked against --dt: neither a difference between its code %s "
+                  "and --dt nor a diagram that both have was found; if the stored codes come from another link, use a "
+                  "fresh --checkpoint" % (checkpoint, apart), file=sys.stderr, flush=True)
+    finally:
+        random.setstate(state)               # the check does not change the run that follows
+        np.random.set_state(np_state)
 
 
 def _read_checkpoint(path):
@@ -2746,6 +3197,8 @@ def generate_chain(dt0, rounds, backtrack_rounds, backtrack_steps, base_seed,
     _SUBPROC_STATS.update(fresh_interpreter=0, fell_back_in_process=0)   # this run's counts only
     _CHAIN_STOP["flat"] = None
     chain = _read_checkpoint(checkpoint)
+    chain[:1] = [_with_commas(dt) for dt in chain[:1]]         # round 0, stored as typed
+    dt0 = _with_commas(dt0)
     _check_root_text(dt0)
     given = str(dt0)
     dt0 = _gated_root(dt0, verbose)           # a flagged bare root: spherogram's reading, as a flips run
@@ -2766,7 +3219,11 @@ def generate_chain(dt0, rounds, backtrack_rounds, backtrack_steps, base_seed,
         chain = [dt0]
         _append_checkpoint(checkpoint, 0, dt0)
     elif not flips_run and _without_comment(chain[0]) != dt0:   # a flips root was compared as a realisation above
-        raise ValueError("Checkpoint root DT does not match --dt; use a fresh --checkpoint.")
+        err = ValueError("Checkpoint root DT does not match --dt; use a fresh --checkpoint.")
+        err.user_facing = True               # 2026-12-26: one [error] line, not a traceback
+        raise err
+    else:
+        _check_checkpoint_link(checkpoint, chain, dt0)         # 2026-12-26: codes of another link in it
 
     if reset_mode not in RESET_MODES:
         raise ValueError("reset_mode must be one of %s" % (RESET_MODES,))
@@ -2945,7 +3402,9 @@ def generate_archive(dt0, calls, backtrack_rounds, backtrack_steps, base_seed,
     ``report``, a dict, receives the yield curve, the batches and whether the count converged.
     """
     import snappy
+    dt0 = _with_commas(dt0)
     _check_root_text(dt0)
+    _check_root_well_formed(dt0)              # 2026-12-26: a repeated or missing label, in one line
     _check_root_realisable(dt0)               # round 4: a code no diagram has, in one line
     given = str(dt0)
     dt0 = _gated_root(dt0, verbose)           # a flagged bare root: spherogram's reading, as a flips run
@@ -2954,12 +3413,18 @@ def generate_archive(dt0, calls, backtrack_rounds, backtrack_steps, base_seed,
     if flips_run:
         _flips_root(dt0)
     dt0 = _root_text(dt0, flips_run)
+    if not flips_run:
+        dt0 = _harvest_spelling(dt0)          # 2026-12-26: a root spherogram would look up as a link name
     stored = _read_checkpoint(checkpoint)
     found = stored or [dt0]
     if stored:
         _check_checkpoint_codes(checkpoint, stored, dt0, flips_run, gated=gated)
+        _check_checkpoint_link(checkpoint, stored, dt0)        # 2026-12-26: codes of another link
     elif flips_run:
         _append_checkpoint(checkpoint, 0, dt0)   # the root, so that a resumed run can check it
+    # 2026-12-26: the first free number.  A resumed bare run numbered its first new code len(found) - 1, the number of
+    # the last stored code, so the next reading of the file lost that code
+    next_round = 1 + max(_read_checkpoint_rounds(checkpoint), default=0) if stored else 1
     bag = set(found)
     rng = random.Random((int(base_seed) ^ 0x5EED) & 0x7FFFFFFF)
     pool, _keycache = {}, {}
@@ -3024,6 +3489,7 @@ def generate_archive(dt0, calls, backtrack_rounds, backtrack_steps, base_seed,
     _remember(dt0)
 
     failed = {}                              # root -> calls whose starting link could not be built
+    legal = {}                               # root spherogram cannot read -> the same code with a flip vector
     extra = {"archive_flips": True} if flips_run else dict(_AUTO_ARCHIVE)   # bare: composite states keep their vector
     flat = flips_run and any(_crossingless(dt) for dt in found)    # V2.6: see the loop
     # 2026-11-01: the census's stopping rule (see the docstring); `marks` holds len(found) after each call
@@ -3124,13 +3590,21 @@ def generate_archive(dt0, calls, backtrack_rounds, backtrack_steps, base_seed,
         root = dt0 if i == 1 else _pick_root()
         before = len(found)
         try:
-            L = _link_of(snappy, root)
+            L = _link_of(snappy, legal.get(root, root))
         except Exception as exc:  # noqa: BLE001  -- reported, no longer swallowed: the call harvests nothing
-            L = None
-            if root not in failed and verbose:
-                print("  [warn] call %d: spherogram could not build the starting diagram %s (%s: %s); this call "
-                      "harvests nothing" % (i, root, type(exc).__name__, _short(str(exc), 160)), flush=True)
-            failed[root] = failed.get(root, 0) + 1
+            L, code = None, None if root in failed else _legal_start(root)
+            if code is not None:             # 2026-12-26: start from the same diagram with a legal flip vector
+                legal[root] = code
+                L = _link_of(snappy, code)
+                if verbose:
+                    print("  [note] spherogram cannot read the bare code %s (%s: %s), so calls start from it with a "
+                          "flip vector, %s (all readings of this code are one link up to mirror image)"
+                          % (root, type(exc).__name__, _short(str(exc), 160), code), flush=True)
+            else:
+                if root not in failed and verbose:
+                    print("  [warn] call %d: spherogram could not build the starting diagram %s (%s: %s); this call "
+                          "harvests nothing" % (i, root, type(exc).__name__, _short(str(exc), 160)), flush=True)
+                failed[root] = failed.get(root, 0) + 1
         if L is not None:
             try:
                 LE.backtrack_simplify(snappy, L, mode="global",
@@ -3142,7 +3616,8 @@ def generate_archive(dt0, calls, backtrack_rounds, backtrack_steps, base_seed,
         for dt in sorted(bag - seen_now):
             _remember(dt)                    # _remember itself keeps only the best
             found.append(dt)
-            _append_checkpoint(checkpoint, len(found) - 1, dt)
+            _append_checkpoint(checkpoint, next_round, dt)
+            next_round += 1
         if flips_run and not flat:
             flat = any(_crossingless(dt) for dt in found[before:])
         marks[i], ran = len(found), i
@@ -3227,6 +3702,9 @@ def _iso_graph(dt):
     return G, model
 
 
+_KEY_CACHE = {}
+
+
 def canonical_key(dt):
     """Strong, cheap composite signature of a signed diagram:
     (Weisfeiler-Lehman hash of the over/under-labelled diagram graph,
@@ -3244,6 +3722,8 @@ def canonical_key(dt):
     (_map_key), which is exact; the over/under-labelled graph cannot see the realisation."""
     if _has_flips(dt):
         return _map_key(*_dt_parts(dt))[0]
+    if dt in _KEY_CACHE:                     # 2026-12-26: a resumed run asks twice (_check_checkpoint_link, dedup)
+        return _KEY_CACHE[dt]
     G, model = _iso_graph(dt)
     wl = nx.weisfeiler_lehman_graph_hash(G, node_attr="lab", iterations=5)
     strand = tuple(sorted(len(cp) for cp in model["comp_positions"]))
@@ -3254,7 +3734,10 @@ def canonical_key(dt):
             segs = [x for x in f if _is_seg(x)]
             if segs:
                 fdeg.append(len(segs))
-    return (wl, strand, tuple(sorted(fdeg)))
+    if len(_KEY_CACHE) > 100000:
+        _KEY_CACHE.clear()
+    out = _KEY_CACHE[dt] = (wl, strand, tuple(sorted(fdeg)))
+    return out
 
 
 def _exact_iso(dtA, dtB):
@@ -3409,6 +3892,12 @@ def _split_signature_bucket(strings):
     return [sub[2] for sub in subs]
 
 
+def _same_diagram(a, b):
+    """True when two BARE codes are one diagram up to mirror image: exact, by labelled-graph VF2 directly and after
+    mirroring (_split_signature_bucket, which keeps the two together or splits them)."""
+    return len(_split_signature_bucket([a, b])) == 1
+
+
 def dedup(chain):
     """Collapse identical diagrams.  Returns a list of class dicts sorted by first
     appearance.
@@ -3477,9 +3966,23 @@ def _dedup_bare(unique, str_members):
     # the set from 5 to 4 (Offset a/b become one entry, an enantiomeric pair).  Keyed by
     # the up-to-mirror canonical DT; the earliest-seen class leads each merged group and
     # carries that canonical as its representative (so scores/names are deterministic).
-    by_mirror = {}
+    # Above --canonical-limit there is no canonical DT (_mirror_canonical returns the code itself): the class whose
+    # signature is that of this diagram's mirror image is found and confirmed by VF2 instead, so the diagram count
+    # does not depend on the limit (2026-12-26; such pairs were counted twice).
+    by_mirror, above = {}, {}
     for c in classes:
         mk = _mirror_canonical(c["rep_dt"])
+        if CANONICAL_COST_LIMIT and (_canonical_cost(c["rep_dt"]) or 0) > CANONICAL_COST_LIMIT:
+            try:
+                mirror_sig = canonical_key(_mirror_dt(c["rep_dt"]))
+            except ValueError:               # an empty component, which canonical_dt's reader refuses: no mirror merge
+                mirror_sig = None
+            for other, key in above.get(mirror_sig, ()):
+                if _same_diagram(other, c["rep_dt"]):
+                    mk = key
+                    break
+            else:
+                above.setdefault(c["sig"], []).append((c["rep_dt"], mk))
         by_mirror.setdefault(mk, []).append(c)
     merged = []
     for mk, cs in by_mirror.items():
@@ -3593,8 +4096,8 @@ def _mirror_dt(dt):
     """The mirror-image DT code: negate every (even) entry, i.e. switch every crossing's
     over/under.  Used so verification matches the UP-TO-MIRROR de-duplication.
 
-    V2.6: a code with a flip vector keeps its vector (switching every crossing leaves the shadow alone); the
-    vector is never complemented, which for a non-prime code can describe no diagram at all."""
+    V2.6: a code with a flip vector keeps its vector: switching every crossing leaves the shadow alone
+    (complementing the vector instead would be the mirror image in the plane of the paper)."""
     if _has_flips(dt):
         bare, flips = _dt_parts(dt)
         comps = CDT2.parse_dt(bare)
@@ -3786,7 +4289,7 @@ def _check_query_flips(q, sigmap):
 
 def check_sampled(classes, queries):
     """For each query DT code, report whether an equivalent diagram was sampled
-    (i.e. its signature matches one of the representative classes).
+    (its signature matches a representative class, and VF2 confirms the diagram).
 
     Matching is UP TO MIRROR, like dedup itself: a class merged from an enantiomeric
     pair answers to both signatures (see the "sigs" list built in dedup), and a query
@@ -3795,34 +4298,39 @@ def check_sampled(classes, queries):
 
     V2.6: in a flips run (classes of realisations) every query is matched as a map (_check_query_flips).  In a
     bare run a query WITH a vector is matched on its bare code, and its entry says the vector was not used."""
-    sigmap = {}
+    sigmap, buckets = {}, {}
     for c in classes:
         for sig in (c.get("sigs") or [c["sig"]]):
             sigmap.setdefault(sig, c)
+            buckets.setdefault(sig, []).append(c)
     flips_run = any(c.get("flips_run") for c in classes)
     mixed = flips_run and not all(c.get("flips_run") for c in classes)
     out = []
-    for q in queries:
+    for typed in queries:
+        q = _with_commas(typed)
         if flips_run and (not mixed or _composite_gate(q)[0]):
             # 2026-10-19: in a bare run that kept its composite diagrams with their vectors (mixed classes) a
             # composite query is matched as realisations, any other query by its bare code below
-            out.append(_check_query_flips(q, sigmap))
+            out.append(dict(_check_query_flips(q, sigmap), dt=typed))
             continue
         q_flips = _has_flips(q)
         try:
             qb = _dt_parts(q)[0] if q_flips else q
             k = canonical_key(qb)
         except Exception as exc:  # noqa: BLE001
-            out.append({"dt": q, "sampled": False, "error": _no_object_addresses(exc)})   # round 4e: no 0x...
+            out.append({"dt": typed, "sampled": False, "error": _no_object_addresses(exc)})   # round 4e: no 0x...
             continue
-        c = sigmap.get(k)
+        # 2026-12-26: a shared signature only buckets (canonical_key: K10a3's 12 diagrams have 4), so the class is
+        # confirmed by VF2; before, a diagram that had not been found was reported as sampled
+        c = next((x for x in buckets.get(k, ()) if _same_diagram(x["rep_dt"], qb)), None)
         if c is None:                       # try the mirror image (up-to-mirror dedup)
             try:
-                c = sigmap.get(canonical_key(_mirror_dt(qb)))
+                c = next((x for x in buckets.get(canonical_key(_mirror_dt(qb)), ())
+                          if _same_diagram(x["rep_dt"], qb)), None)
             except Exception:  # noqa: BLE001
                 c = None
         out.append({
-            "dt": q,
+            "dt": typed,
             "sampled": c is not None,
             "matches_rep_id": (c["rep_id"] if c else None),
             "multiplicity": (c["multiplicity"] if c else 0),
@@ -4281,8 +4789,8 @@ def canonical_dt_string(dt, allow_flip=False):
 # Canonicalisation enumerates C! x prod(2*Li) relabellings (Li = positions in component
 # i), which is factorial in the component count.  4BL sits at 884 736 and takes ~5 s; a
 # 5-component 22-crossing link needs 1.4e8 and a 28-crossing one 7.6e8, i.e. hours per
-# class.  Past the limit the exact form is skipped and the cheap signature is used
-# instead -- see _canonical_cost / _too_complex.
+# class.  Past the limit the exact form and the symmetry order are skipped; the grouping,
+# mirror images included, stays exact (_dedup_bare) -- see _canonical_cost / _too_complex.
 CANONICAL_COST_LIMIT = 5_000_000
 _COMPLEXITY_WARNED = set()
 
@@ -4310,7 +4818,8 @@ def _too_complex(dt, what="canonical form", key=None):
     image (_dedup_flips), which this guard never touches, so neither the grouping nor the mirror merge falls back;
     the class keeps the code it was found with (_canonical_entry_flips) and its symmetry order -- hence the
     loop-gated 3-D point group, unless _realisation_point_group takes the exact sphere group of a connected
-    realisation the layout draws as another one -- is taken as 1.  The bare wording is unchanged."""
+    realisation the layout draws as another one -- is taken as 1.  2026-12-26: a bare run's classes do not depend on
+    the guard either (_dedup_bare compares mirror images by VF2 above the limit), and its line says so."""
     if not CANONICAL_COST_LIMIT:
         return False
     cost = _canonical_cost(dt)
@@ -4334,9 +4843,10 @@ def _too_complex(dt, what="canonical form", key=None):
                       flush=True)
             else:
                 print("  [complexity] %d components / %d crossings would need %.3g relabellings "
-                      "for the exact %s (limit %.3g).  Falling back to the signature; grouping is "
-                      "still exact up to the WL hash, but the mirror merge and the symmetry order "
-                      "are SKIPPED for this diagram."
+                      "for the exact %s (limit %.3g).  The classes are not affected (graphs are "
+                      "compared, also with the mirror image), but this diagram keeps the code it was "
+                      "found with instead of the canonical one, and its symmetry order and loop-gated "
+                      "3-D point group are SKIPPED (order 1)."
                       % (len(comps), sum(len(c) for c in comps), cost, what, CANONICAL_COST_LIMIT),
                       flush=True)
         except Exception:  # noqa: BLE001
@@ -4359,7 +4869,7 @@ def _mirror_canonical(dt):
         return _MIRROR_CANON_CACHE[key]
     if _too_complex(dt, "canonical form"):
         # Return the code unchanged: still a VALID DT string (everything downstream scores
-        # and draws it), just not canonical -- so mirror-image classes will not merge.
+        # and draws it), just not canonical -- _dedup_bare then compares mirror images by VF2.
         _MIRROR_CANON_CACHE[key] = dt
         return dt
     try:
@@ -4659,21 +5169,21 @@ def write_excel(scored, path, run_info):
 # For each Excel metric column: is larger better, smaller better, or just descriptive?
 _METRIC_LEGEND = [
     ("Rank", "lower = better", "1 = best blueprint overall."),
-    ("Diagram name", "descriptive", "Structural name of the diagram: 'Orthogonal rosette' (clasp-free, C2xC2) or one of the Bing-double clasps (Balanced 4-4, Offset 5-3 a/b, Lopsided 6-2)."),
-    ("Clasp structure", "descriptive", "The Bing-double reading: two frame components carry 3 crossings each; the two clasp components split 8 crossings; the split (4-4 / 5-3 / 6-2) sets the clasp balance. The orthogonal form has no localized clasp."),
+    ("Diagram name", "descriptive", "Name of the diagram, given only to the four minimal diagrams of the four-component Brunnian link 4-BL (Orthogonal rosette, Balanced clasp, Offset clasp, Lopsided clasp); empty for every other diagram."),
+    ("Clasp structure", "descriptive", "For the four named 4-BL diagrams: how the two clasp components share the 8 crossings that the two frame components (3 crossings each) leave (4-4, 5-3 or 6-2; the rosette has no localized clasp); empty for every other diagram."),
     ("Multiplicity", "descriptive", "How often the simplifier produced this diagram; NOT a quality (the best diagram is actually rare)."),
     ("First round", "descriptive", "Round at which the diagram was first seen."),
-    ("Crossings", "lower = better", "Diagram complexity; fixed at 14 here (all are minimal)."),
-    ("Components", "fixed", "Number of strands; fixed at 4."),
+    ("Crossings", "lower = better", "Diagram complexity.  The default harvest keeps only diagrams with the lowest number of crossings it found, so the number is the same in every row."),
+    ("Components", "fixed", "Number of strands (closed rings) of the link."),
     ("Strand length CV", "lower = better", "Spread of strand lengths; 0 = all strands equal length."),
     ("Strand balance entropy", "higher = better", "Evenness of strand lengths; 1 = perfectly even."),
     ("Strand length max/min", "lower = better", "Longest / shortest strand; 1 = equal."),
-    ("Self crossings", "descriptive", "Within-strand crossings; 0 for this link."),
+    ("Self crossings", "descriptive", "Crossings of a strand with itself."),
     ("Inter crossings", "descriptive", "Between-strand crossings."),
     ("Linking degree CV", "lower = better", "Evenness of how the linking load is shared; lower = more even."),
     ("Alternating fraction", "descriptive", "How close to an alternating diagram; not scored."),
     ("Over/under imbalance", "descriptive", "Convention-dependent over/under balance; not scored."),
-    ("Faces (n+2)", "fixed", "Number of regions; equals crossings + 2 (Euler check) = 16."),
+    ("Faces (n+2)", "fixed", "Number of regions the diagram cuts the sphere into; crossings + 2 for a connected diagram (Euler check)."),
     ("Face degree CV", "lower = better", "Regularity of the regions; lower = more uniform tiling."),
     ("Bigons", "lower = better", "Two-sided regions (clasps); 0 = no local crowding."),
     ("Plane drawings", "lower = more symmetric",
@@ -4711,14 +5221,14 @@ _METRIC_LEGEND = [
     ("Thomson minimum", "reference", "E_min(n): the lowest energy n points on a sphere can have (the Thomson problem; closed forms for 2, 3, 4, 6 and 12 points, the best-known values -- Wales & Ulker 2006 -- up to 64, searched above).  q: sphere energy = E_min / E."),
     ("3D strand length CV", "descriptive", "Evenness of strand lengths measured on the 3-D sphere.  Not scored since 2026-10-18 (until then half of the sphere energy)."),
     ("Bending energy", "lower = better", "How sharply strands turn in 3-D; lower = gentler, relaxed curves."),
-    ("3D dot-pattern symmetry", "descriptive", "DESCRIPTIVE ONLY (not scored): largest rotational symmetry of the crossing POSITIONS only in the 3-D layout (a k-fold dot pattern); IGNORES over/under and crossing signs, so it false-positives on low-symmetry diagrams (e.g. a spurious 2-fold on the C1 Lopsided and Cs Offset clasps) -- excluded from the composite. The composite's 'q: diagram symmetry' uses the loop-gated '3D point group' order instead. Use 'Symmetry order'/'Symmetry group'/'3D point group' for the sign-respecting values."),
-    ("3D point group", "descriptive", "True Schoenflies point group of the 3-D spherical embedding (up to mirror): rotation axes (Cn) classified vs improper operations sub-typed by eigenvalues -- mirror plane (Cs), inversion centre (Ci), rotoreflection (Sn) -- with a full-loop reliability gate. E.g. Orthogonal rosette C2v, Balanced clasp Ci (inversion centre; NOT Cs), Offset clasp Cs, Lopsided clasp C1."),
+    ("3D dot-pattern symmetry", "descriptive", "DESCRIPTIVE ONLY (not scored): largest rotational symmetry of the crossing POSITIONS only in the 3-D layout (a k-fold dot pattern); IGNORES over/under and crossing signs, so it false-positives on low-symmetry diagrams (e.g. a spurious 2-fold on the Lopsided (C1) and Offset (Cs) clasps of 4-BL) -- excluded from the composite. The composite's 'q: diagram symmetry' uses the loop-gated '3D point group' order instead. Use 'Symmetry order'/'Symmetry group'/'3D point group' for the sign-respecting values."),
+    ("3D point group", "descriptive", "True Schoenflies point group of the 3-D spherical embedding (up to mirror): rotation axes (Cn) classified vs improper operations sub-typed by eigenvalues -- mirror plane (Cs), inversion centre (Ci), rotoreflection (Sn) -- with a full-loop reliability gate. E.g. for 4-BL: Orthogonal rosette C2v, Balanced clasp Ci (inversion centre; NOT Cs), Offset clasp Cs, Lopsided clasp C1."),
     ("q: strand balance", "higher = better", "0-1 quality for even strands."),
     ("q: diagram symmetry", "higher = better", "0-1 quality for symmetry: mean of the sign-aware combinatorial automorphism order and the loop-gated 3-D point-group order (both as 1 - 1/order). Both are topological; the dot-only 3-D dot-pattern symmetry and the puncture-dependent 2-D symmetry are descriptive only and NOT included."),
     ("q: face regularity", "higher = better", "0-1 quality for a regular planar tiling: low face-degree CV and few bigons. Computed from the planar embedding (independent of the puncture); replaces the former 2-D 'geometric strain'."),
     ("q: sphere energy", "higher = better", "0-1 quality for evenly spread crossings on the sphere: E_min(n) / E, the crossings' Riesz energy against the Thomson minimum (1 = a minimum-energy arrangement).  Since 2026-10-18; before, the mean of a Fibonacci-referenced, capped spread ratio and 1/(1 + 3D strand length CV)."),
     ("COMPOSITE", "higher = better", "Overall 0-1 score; higher = better synthesis blueprint."),
-    ("Linking numbers (sorted)", "descriptive", "Pairwise linking fingerprint (same for all: the link is fixed)."),
+    ("Linking numbers (sorted)", "descriptive", "Pairwise linking fingerprint (the same in every row: all rows are diagrams of one link)."),
     ("Jones polynomial", "descriptive", "Link invariant: identical for all representatives up to the mirror image t <-> 1/t (a DT code fixes a prime diagram only up to mirror). From SnapPy under Sage, otherwise computed headless by dt_converter.py (Kauffman bracket)."),
 ]
 
@@ -5452,7 +5962,7 @@ def _figure_footnote(coloured):
         foot += "\n" + "\n".join(textwrap.wrap(
             "Crossing colours (spheremaps): in the first drawing and the paper-style panel, the N symmetry-distinct "
             "classes -- the drawing's own when its own symmetry also gives N (they can pair other crossings than "
-            "the sphere's: the 4BL balanced clasp), else the N classes of the rigid picture that attains N, named "
+            "the sphere's), else the N classes of the rigid picture that attains N, named "
             "under the paper-style panel, which this drawing cannot show (the sphere group's, or another outer "
             "region's when the drawing keeps a less symmetric region outside); on the spheres, the classes under the sphere "
             "group (more than N when only the flat picture attains N).  One palette and one rule, as in the paper: a "
@@ -6904,6 +7414,8 @@ def run_pipeline(args, log=None):
     """Run generation -> dedup -> (verify) -> membership check -> score -> outputs.
     Prints progress with print(); the GUI redirects stdout to capture it."""
     t_start = time.time()
+    dt_typed, args.dt = args.dt, _with_commas(args.dt)
+    _check_output_folders(args)
     harvest = not getattr(args, "legacy_chain", False)
     until = _resolve_harvest_args(args)      # 2026-11-01: the census's 8 calls and stopping rule by default
     max_calls = max(int(args.rounds), int(args.max_calls))
@@ -6980,6 +7492,7 @@ def run_pipeline(args, log=None):
         if why is not None:
             raise _unparseable_error(dt, why)
     if not harvest:
+        _check_root_well_formed(chain[0])    # 2026-12-26: '--legacy-chain --rounds 0' on 'DT: [(4,4,2)]'
         _check_legacy_root_realisable(chain[0], args.dt)
     # 2026-10-20 (round 4d, reworked in 4e): a BARE code with an EMPTY component ('DT: [(4,6,2), ()]') ended every
     # mode that de-duplicates it -- the harvest, '--rounds 0' of either generator, a legacy chain whose rounds
@@ -7120,7 +7633,7 @@ def run_pipeline(args, log=None):
 
     run_info = {
         "software": "score_diagramV2_6.py",
-        "root_DT": args.dt,
+        "root_DT": dt_typed,
         "rounds": args.rounds,
         "backtrack_rounds": args.backtrack_rounds,
         "backtrack_steps": args.backtrack_steps,

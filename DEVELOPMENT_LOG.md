@@ -4,6 +4,87 @@ DT Link Toolkit Development Log
 This file records version-specific development notes and implementation history.
 For installation and everyday usage, see README.md.
 
+Flaws found while the README was tested (2026-12-26)
+----------------------------------------------------
+Every statement of the rewritten README was tried against the programs.  The
+flaws that came up are fixed here, first the results that were wrong without
+an error message.  No version bumps.
+
+* **Scorer: one checkpoint file, one link.**  The default checkpoint,
+  `chainV2.jsonl`, is shared by every link.  A run of a bare code pooled the
+  codes the file held with its own, so the figure-eight knot, run in the folder
+  of a trefoil run, was reported with the trefoil's diagram.  One stored code of
+  every diagram is now compared with `--dt` before the run: Jones polynomials and
+  linking numbers (up to mirror image, orientation and split unknots), then the
+  exteriors (hyperbolic or not, volumes, isometries) and, where none is
+  hyperbolic, the homology groups of their 2-fold covers.  Another link's file
+  ends the run in one `[error]` line; all 44 pairs of table links of up to ten
+  crossings with the same Jones polynomial are told apart.  Only two connected
+  sums can agree in all of this; harvests from both sides must then meet in one
+  diagram, or a `[warn]` appears.  All 666 table links accept their own files.  A
+  resumed run also numbered its first new code like the last stored one, and the
+  next reading of the file lost that code.
+* **Scorer: codes copied from elsewhere.**  Unicode minus signs, a line break, a
+  space at the end or a missing `DT:` made spherogram look the code up as a link
+  name; nothing was harvested and one diagram was reported.  The code is now
+  handed on in the form spherogram reads, and one-crossing components typed
+  without their comma, `DT: [(-4), (-2)]`, get it.  Kinked codes its decoder
+  refuses are harvested from the same diagram with a legal flip vector.
+* **Scorer: the diagram count no longer depends on `--canonical-limit`.**  Above
+  the limit a diagram and its mirror image counted as two; they are compared by
+  graph isomorphism now, like every other pair.  `--check` trusted the signature,
+  which different diagrams can share (K10a3: all 8 diagrams that had not been
+  harvested were reported as sampled); it confirms every match.
+* **Converter: mirror images and misread input.**  `link_to_dt` "repaired"
+  spherogram's DT + flips pair by trying its sign and flip variants, checked by
+  writhe and component count only, so for a writhe of 0 a PD code could come back
+  as its mirror image with `[chirality] determined`.  Spherogram's pair was right
+  on all of 100,000 random diagrams, and it is used as it is; where spherogram
+  cannot build it, the code of the same diagram seen from behind the page is
+  given.  Braces, nested Gauss lists, Gauss codes with vertical bars and rows of
+  PD labels are read, and comments are removed first.  Names such as `3_1#3_1` or
+  `m004`, sentences with numbers in them and several lists that form no code are
+  refused; their numbers used to be read as a braid word.  The text on
+  complemented flip vectors was wrong: the complement of a legal vector is always
+  legal.
+* **3-D audit: rings that are not linked with the rest** lose their last crossing
+  when the curve is simplified, which gave every such link a false `[FAIL]`.  They
+  are counted apart now.  And SnapPy misses the isometry between two exteriors of
+  one link now and then (about one question in twenty on a 30-crossing link):
+  the question is repeated before a curve fails, here and in the grid audit.  A
+  curve that has not as many rings as the code fails; a separate ring too many
+  was not noticed.
+* **Strand passage: component colours.**  The colours were lost when the
+  simplification moved a self-crossing from one unknotted ring to another, and on
+  a few connected sums a ring got the wrong one.  Such rings are now told apart by
+  an isometry of the exteriors or by the links that two rings form
+  (`link_engine_v4_1._match_components`).
+* **`canonical` gives the whole symmetry group.**  It was read from one 3-D layout,
+  which misses symmetries of some diagrams (Hopf link C1, not D2d) and shows a
+  mirror plane that a few connected sums do not have.  The exact group is reported
+  where the two differ; it agrees with `crossings` on 4,239 codes.  A letter, a bar
+  or a detached sign inside a component is refused (`(6,8 | 10,2,4)` was read as
+  one component).
+* **One line instead of a traceback** for a code with a repeated or missing label
+  (draw, canonical, grid, score, check_two_dt, chain_layout, `strand-passage
+  --demo`) and for an output file in a folder that does not exist (score,
+  strand-passage, puncture, grid, find, bing, chain_layout), said before the
+  calculation.  `--sphere-layout chain` no longer stops when a point of one of two
+  partner rings cannot be deleted (`DT: [(6,8),(4,),(2,)]`).
+* **Texts.**  The scorer's `metric_legend` sheet and figure footnote described one
+  link in every workbook; the drawing script said false crossings are flagged in
+  red (a red line at the top gives their number); `puncture --help` gave the panel
+  numbers of `--distinguish-chirality` as the default ones; `--list --rescan`
+  ignored `--rescan`; the comments of `requirements.txt` described the former
+  Sage-only set-up.
+* Unchanged on purpose: for a code without a flip vector, the 2-D drawing and the
+  3-D curve of one run can be mirror images of each other (either is a diagram of
+  the code).  The README says so; a flip vector fixes both.
+* Checked against the version before: drawings, curves and models of 23 runs of
+  the drawing script, workbooks and overviews of 9 strand-passage runs, the
+  scorer on the stored codes of 18 links, 795 table links through the converter,
+  and the other tools' files are identical wherever none of these flaws applied.
+
 The windows' shared look, from AZBMOST (2026-12-02)
 ---------------------------------------------------
 * At the user's request ("Based on our recent UI improvement of the AZBMOST

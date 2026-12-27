@@ -68,6 +68,8 @@ Version history
     the 77,331 two-component links of SnapPy's Hoste-Thistlethwaite census),
     so it has no census name; the same holds for its 16-crossing blackboard
     version.
+1.0 (2026-12-26): a --json file in a folder that does not exist is refused in
+    one line before the construction.
 """
 
 import argparse
@@ -582,6 +584,10 @@ def run_selftest(quiet=False):
 #  5. Command line
 # --------------------------------------------------------------------------- #
 def _main(args):
+    folder = os.path.dirname(args.json) if args.json else ""
+    if folder and not os.path.isdir(folder):
+        raise BingError("the folder %s of --json %s does not exist; create it or name another file"
+                        % (folder, args.json))
     d, how = read_companion(args.input)
     comp = args.component - 1
     res = build(d, component=comp, framing=args.framing, blackboard=args.blackboard,
